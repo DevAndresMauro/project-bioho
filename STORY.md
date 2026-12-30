@@ -1,6 +1,6 @@
 ## serving a website from six ESP32 microcontrollers on a shelf
 
-I grew up curious about how things worked and started disecting systems and technology at a young age, and i am fortunate enough that my parents were supportive (as long as i didnt break anything, but i had some "casualties"). and my father always tried to find ways to feed my curiosity. Thats how i ended up doing my highschool at the ITIDA, which is a public school in Soledad, Atlántico, Colombia. that focused in specialized technical industrial education. which exposed me to a variety of areas, electronics won my heart then. 
+I grew up curious about how things worked and started dissecting systems and technology at a young age, and i am fortunate enough that my parents were supportive (as long as i didn't break anything, but i had some "casualties"). and my father always tried to find ways to feed my curiosity. That's how i ended up doing my highschool at the ITIDA, which is a public school in Soledad, Atlántico, Colombia. that focused in specialized technical industrial education. which exposed me to a variety of areas, electronics won my heart then. 
 
 I am an electronics and systems engineer by training. however, life took me to a different professional path, so electronics/programming and software stayed as a fun hobby. Whenever i found something interesting i would just try to go for it, from FPV drones to a cloud lab, any project built was a challenge, an activity that taught me something new while helping me keep my skills in electronics, programming, etc. and finding a project that helps me tap into those areas is amazing.
 
@@ -10,7 +10,7 @@ I never actually had a portfolio website, a blog, or anything of that sort, but 
 
 But what's the fun in that?
 
-Thats what made this project stand out to me:
+That's what made this project stand out to me:
 
 1. What if... the website is hosted on a 5x3cm microcontroller board weighing under 20 grams?
 2. It wouldn't scale, though? Now we're talking, let's make it four microcontrollers then!
@@ -37,14 +37,14 @@ Here is what it took to get there.
 
 ## Original Project
 
-I have to give credit to Kyrylo Novotarskyi, as his original project [ivan-bohun](https://github.com/Novotarskyi/ivan-bohun) was practically a blueprint for what i ended up building
-You can read the original projects story, and support his cause by going to his ESP32 Hosted webiste https://kyrylonovotarskyi.com/
+I have to give credit to Kyrylo Novotarskyi, as his original project [ivan-bohun](https://github.com/Novotarskyi/ivan-bohun) was practically a blueprint for what i ended up building.
+You can read the original project's story, and support his cause by going to his ESP32-hosted website https://kyrylonovotarskyi.com/
 
 Inspired by his story, i set out to build a version of the project with my spin on it.
 
 ## Project Biohó
 
-Im from the northern part of colombia, and much like the rest of my country, we have a lot of history. I wanted soething that would reflect the idea of this project, the rebelin against the system, so chose Palenque, but i did have to make one or 2 choices in the namings, ill let you discover them yourself.
+I'm from the northern part of Colombia, and much like the rest of my country, we have a lot of history. I wanted something that would reflect the idea of this project, the rebellion against the system, so chose Palenque, but i did have to make one or 2 choices in the namings, I'll let you discover them yourself.
 
 The fleet is **Project Biohó**, named after Benkos Biohó, who broke his chains and built Palenque, a free town the empire could not take.  
 The whole design is that same refusal: no landlord, no cloud, one identity the machines pass between themselves.  

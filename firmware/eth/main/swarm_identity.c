@@ -20,10 +20,10 @@ static const swarm_member_t FLEET[] = {
     { .id = 5, .name = "WS", .shortname = "WS", .hostname = "ws",
       .base_mac = {0xa4, 0xcb, 0x8f, 0xdf, 0x0a, 0x1c}, .eligible = true },
     /* the vigía keeps the record on the small glass */
-    { .id = 6, .name = "Display", .shortname = "Display", .hostname = "display",
+    { .id = 6, .name = "Vigía", .shortname = "Vigia", .hostname = "display",
       .base_mac = {0x44, 0xb1, 0x76, 0xce, 0x29, 0xa0}, .eligible = false, .witness_role = "vigía" },
     /* the cabildo sings the chronicle on the wide glass */
-    { .id = 7, .name = "Mission Control", .shortname = "Mission", .hostname = "mission",
+    { .id = 7, .name = "Cabildo", .shortname = "Cabildo", .hostname = "mission",
       .base_mac = {0xe8, 0xf6, 0x0a, 0x8e, 0x8c, 0x60}, .eligible = false, .witness_role = "cabildo" },
 };
 #define FLEET_N (sizeof(FLEET) / sizeof(FLEET[0]))

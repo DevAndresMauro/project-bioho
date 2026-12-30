@@ -312,7 +312,8 @@ static inline bool bioho_pair_silent(bool client_spoke, int64_t accept_ms,
     return !client_spoke && now_ms - accept_ms > silent_ms;
 }
 
-/* THE REFUSAL SAMPLER. The per-kind tallies say HOW MANY 400s; nothing said
+/* THE REFUSAL SAMPLER. Host tests call this. The firmware does not.
+ * The per-kind tallies say HOW MANY 400s; nothing said
  * WHAT they were - no peer, no Host, no request line - and 12,600 of them
  * landed on one leader in 36 hours with no way to tell a wordlist scanner
  * from a vhost probe from Host-less garbage. A small RAM ring of the most
@@ -409,7 +410,8 @@ static inline size_t bioho_refusal_dump(const bioho_refusals_t *r, char *out, si
     return len;
 }
 
-/* THE RATE RING. Observers see only monotonic counters in the heartbeat; a
+/* THE RATE RING. Host tests call this. The firmware does not.
+ * Observers see only monotonic counters in the heartbeat; a
  * count says how many refusals ever, never how many a minute ago. One add per
  * second (the observers' update cadence) keeps the last minute per second
  * (a sliding "now") and the last hour per minute (the chart). Saturating
@@ -500,9 +502,9 @@ static inline uint32_t bioho_rate_hour(const bioho_rate_ring_t *r)
     return sum;
 }
 
-/* httpd's error enum, index -> the status it answers with. ONE table for the
- * blade's sampler and anyone else who reads err_kind[] by index; the blade
- * pins the count to the enum with a _Static_assert. Out of range -> 0. */
+/* httpd's error enum, index -> the status it answers with. Host tests call
+ * this. The blade's server does not; the cabildo glass uses its own ERR_NAME
+ * table. Out of range -> 0. */
 #define BIOHO_ERR_KINDS 13
 static inline uint16_t bioho_err_status(unsigned idx)
 {

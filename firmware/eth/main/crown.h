@@ -25,7 +25,6 @@ void crown_tick(void);                    /* called periodically - drives the sa
 void crown_on_got_ip(void);               /* called from the eth GOT_IP handler */
 void crown_on_link_up(void);              /* called from the eth CONNECTED handler */
 void crown_on_link_down(void);            /* called from the eth DISCONNECTED handler */
-const uint8_t *crown_vmac(void);          /* the 6-byte vMAC, for logging */
 
 /* the node's current eth IPv4 (esp_ip4 .addr, 0 if none) - shared into heartbeats */
 void crown_set_ip(uint32_t ip);

@@ -356,18 +356,18 @@
     <p class="hero-pre">Project Biohó · a self-hosted palenque</p>
     <h1>This page is not<br>in the <em>cloud</em>.</h1>
     <p class="hero-sub">
-      It is being served to you, right now, by four <strong>ESP32-S3 microcontroller
-      blades</strong>, sitting on a shelf in a flat in Berlin. They are watched over by two more
-      <strong>observer units</strong> that witness and visualize the swarm.
+      It is being served to you, right now, by four <strong>cimarrones</strong>,
+      ESP32-S3 boards sitting on a shelf in a flat in Berlin. The <strong>vigía</strong>
+      and the <strong>cabildo</strong> watch the swarm and keep the record.
     </p>
     <p class="hero-sub">
       The router forwards every request to one immortal virtual MAC address: <strong>the
-      crown</strong>, worn by whichever blade won the election. The wearer hands your connection to
-      the least busy blade, so you are answered by a different microcontroller from the one you
+      crown</strong>, worn by whichever cimarrón won the election. The wearer hands your connection to
+      the least busy cimarrón, so you are answered by a different microcontroller from the one you
       connected to.
     </p>
     <p class="hero-sub">
-      Every blade carries both programs, balancer and server, and the crown moves between them by
+      Every cimarrón carries both programs, balancer and server, and the crown moves between them by
       <strong>election</strong>, held over encrypted radio, off the wire.
     </p>
     <p class="hero-sub">
@@ -377,7 +377,7 @@
     <p class="hero-sub"><strong>No AWS. No corporate landlord. Absolute autonomy.</strong></p>
     <div class="hero-meta">
       <div class="hero-meta-item">
-        <span class="hero-meta-label">Serving blades</span>
+        <span class="hero-meta-label">Cimarrones</span>
         <span class="hero-meta-value live" id="m-nodes">4</span>
       </div>
       <div class="hero-meta-item">
@@ -397,7 +397,7 @@
         <span class="hero-meta-value">~22 W</span>
       </div>
       <div class="hero-meta-item">
-        <span class="hero-meta-label">Observer blades</span>
+        <span class="hero-meta-label">Witnesses</span>
         <span class="hero-meta-value" id="m-observers">2</span>
       </div>
     </div>
@@ -411,9 +411,9 @@
     <h2 class="section-title reveal">The <em>fleet</em>, as you read this</h2>
     <p class="section-intro reveal">
       This table is not a screenshot. Your browser is polling <code>/roster</code> on the same
-      machine that sent you this page, every three seconds. The blades gossip over an encrypted
+      machine that sent you this page, every three seconds. The cimarrones gossip over an encrypted
       ESP-NOW radio mesh once a second, and each heartbeat carries the fleet's whole picture: who
-      is alive and serving, how strong every link is, what each blade has answered and how fast,
+      is alive and serving, how strong every link is, what each cimarrón has answered and how fast,
       and what the balancer has relayed.
     </p>
 
@@ -425,7 +425,7 @@
       <div style="overflow-x:auto">
         <table class="fleet-table">
           <thead>
-            <tr><th>Node</th><th>Role</th><th>Status</th><th>Link</th><th>Served</th><th>Temp</th><th>Uptime</th></tr>
+            <tr><th>Member</th><th>Role</th><th>Status</th><th>Link</th><th>Served</th><th>Temp</th><th>Uptime</th></tr>
           </thead>
           <tbody id="f-body">
             <tr><td colspan="7" style="color:var(--text-muted)">reading the roster…</td></tr>
@@ -557,8 +557,8 @@
     <h2 class="section-title reveal">A free settlement, <em>in miniature</em></h2>
     <p class="section-intro reveal">
       The trick that makes a swarm of disposable microcontrollers behave like one durable server
-      is that the identity is not attached to any of them. The blade holding the identity acts as
-      a Level 4 TCP splicer, relaying your connection to one of the downstream serving blades. The
+      is that the identity is not attached to any of them. The cimarrón holding the identity acts as
+      a layer 4 TCP splicer, relaying your connection to one of the other cimarrones. The
       fleet behaves like a single machine, but the work is spread across all of them.
     </p>
 
@@ -568,7 +568,7 @@
    viewBox="0 40 800 540"
   
    role="img"
-   aria-label="Isometric picture of the whole setup: four LILYGO ESP32-S3 blades on foam pads, the 2.8 inch Vigía TFT and its DevKitC driving a level shifter, the 4.3 inch Cabildo touchscreen, a six-pixel SK6812 rail with one pixel per member, the GST60A and its fuse board (six USB-C sockets, and two fused screw terminals for the fans), and the switch where the world enters: a lime cable carries the request up to the crowned leader and a green one carries it back down to the cimarrón that answers."
+   aria-label="Isometric picture of the whole setup: four LILYGO ESP32-S3 cimarrones on the bohío, the 2.8 inch Vigía TFT and its DevKitC driving a level shifter, the 4.3 inch Cabildo touchscreen, a six-pixel SK6812 rail with one pixel per member, the GST60A and its fuse board (six USB-C sockets, and two fused screw terminals for the fans), and the eight-port switch where the world enters: a lime cable carries the request up to the crowned leader and a green one carries it back down to the cimarrón that answers."
    version="1.1"
    id="svg231"
    xmlns:xlink="http://www.w3.org/1999/xlink"
@@ -3203,8 +3203,8 @@
 </svg>
       <!-- shelf-iso:end -->
       <p class="diagram-cap">
-        <b>The machine itself.</b> Four serving blades on their pads, each with its own jack into
-        the six-port fabric. The small screen is the vigía keeping the roster; the 4.3 inch
+        <b>The machine itself.</b> Four cimarrones on the bohío, each with its own jack into
+        the eight-port HPE 1420. The small screen is the vigía keeping the roster; the 4.3 inch
         touch panel is the cabildo keeping the chronicle. Along the front edge runs an SK6812 rail
         with one pixel per member: gold for the capitán, faint green for the cimarrones, deepest blue for the vigía,
         deepest purple for the cabildo, red for the lost. Your request enters at the switch, <span style="color:var(--accent)">rides the gold cable
@@ -3261,13 +3261,13 @@
 
           <rect x="400" y="250" width="150" height="46" rx="3" fill="#0d100d" stroke="#1a211a" stroke-dasharray="3 3"/>
           <circle cx="418" cy="273" r="4" fill="#4f544d"/>
-          <text x="434" y="270" fill="#7a7f78" font-size="11">display</text>
-          <text x="434" y="284" fill="#4f544d" font-size="9">vigía · only watches</text>
+          <text x="434" y="270" fill="#7a7f78" font-size="11">vigía</text>
+          <text x="434" y="284" fill="#4f544d" font-size="9">only watches</text>
 
           <rect x="400" y="308" width="150" height="46" rx="3" fill="#0d100d" stroke="#1a211a" stroke-dasharray="3 3"/>
           <circle cx="418" cy="331" r="4" fill="#4f544d"/>
-          <text x="434" y="328" fill="#7a7f78" font-size="11">mission control</text>
-          <text x="434" y="342" fill="#4f544d" font-size="9">cabildo · only watches</text>
+          <text x="434" y="328" fill="#7a7f78" font-size="11">cabildo</text>
+          <text x="434" y="342" fill="#4f544d" font-size="9">only watches</text>
 
           <!-- radio mesh -->
           <path d="M562 41 C 610 41, 610 215, 562 215" fill="none" stroke="#242e24" stroke-width="1" stroke-dasharray="2 4"/>
@@ -3805,8 +3805,8 @@
               <g><circle cx="12" cy="130" r="3" fill="#43e86a"/><text x="22" y="134" fill="#e8e6e3">N2 cimarrón</text><text x="150" y="134" fill="#7a7f78">-26</text><text x="182" y="134" fill="#7a7f78">100%</text><text x="216" y="134" fill="#7a7f78">5h</text></g>
               <g><circle cx="12" cy="146" r="3" fill="#43e86a"/><text x="22" y="150" fill="#e8e6e3">N3 cimarrón</text><text x="150" y="150" fill="#7a7f78">-32</text><text x="182" y="150" fill="#7a7f78">99%</text><text x="216" y="150" fill="#7a7f78">5h</text></g>
               <g><circle cx="12" cy="162" r="3" fill="#43e86a"/><text x="22" y="166" fill="#e8e6e3">N4 cimarrón</text><text x="150" y="166" fill="#7a7f78">-24</text><text x="182" y="166" fill="#7a7f78">100%</text><text x="216" y="166" fill="#7a7f78">5h</text></g>
-              <g><circle cx="12" cy="178" r="3" fill="#43e86a"/><text x="22" y="182" fill="#7a7f78">Display vigía</text><text x="150" y="182" fill="#7a7f78">--</text><text x="182" y="182" fill="#7a7f78">--</text><text x="216" y="182" fill="#7a7f78">2h</text></g>
-              <g><circle cx="12" cy="194" r="3" fill="#43e86a"/><text x="22" y="198" fill="#7a7f78">Mission cabildo</text><text x="150" y="198" fill="#7a7f78">-20</text><text x="182" y="198" fill="#7a7f78">100%</text><text x="216" y="198" fill="#7a7f78">1h</text></g>
+              <g><circle cx="12" cy="178" r="3" fill="#43e86a"/><text x="22" y="182" fill="#7a7f78">Vigía</text><text x="150" y="182" fill="#7a7f78">--</text><text x="182" y="182" fill="#7a7f78">--</text><text x="216" y="182" fill="#7a7f78">2h</text></g>
+              <g><circle cx="12" cy="194" r="3" fill="#43e86a"/><text x="22" y="198" fill="#7a7f78">Cabildo</text><text x="150" y="198" fill="#7a7f78">-20</text><text x="182" y="198" fill="#7a7f78">100%</text><text x="216" y="198" fill="#7a7f78">1h</text></g>
             </g>
             <line x1="8" y1="208" x2="232" y2="208" stroke="#242e24"/>
             <g font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="13">
@@ -4442,7 +4442,7 @@
     
     var soloNow = (lb.backends === 1 && lb.known != null && lb.known <= 1);
     $('m-backends').textContent = lb.backends == null ? '·'
-      : (soloNow ? 'itself' : lb.backends + (lb.backends === 1 ? ' blade' : ' blades'));
+      : (soloNow ? 'itself' : lb.backends + (lb.backends === 1 ? ' cimarrón' : ' cimarrones'));
     $('m-backends').className = 'hero-meta-value' + (lb.backends ? ' live' : '');
     $('m-loss').textContent   = swarmLoss + '%';
     $('m-loss').className     = 'hero-meta-value' + (swarmLoss < 5 ? ' live' : '');

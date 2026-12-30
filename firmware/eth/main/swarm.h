@@ -12,7 +12,6 @@ int  swarm_roster_json(char *buf, size_t len);   /* public: no addresses, ever *
 int  swarm_roster_json_ex(char *buf, size_t len, bool with_ip);
 void swarm_record_request(uint32_t lat_us);   /* serve.c pushes per-request timing (a 2xx/3xx served) */
 void swarm_record_refusal(bool our_fault);     /* serve.c: a non-2xx. our_fault = 5xx */
-void swarm_record_error(void);                 /* deprecated alias - counts as theirs */
 uint16_t swarm_avail_x10(void);               /* availability in tenths of a % (1000 = 100.0%) */
 
 /* Wipe every counter this node keeps, including the NVS-persisted election tally.

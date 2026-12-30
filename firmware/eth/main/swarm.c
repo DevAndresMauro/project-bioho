@@ -392,8 +392,6 @@ void swarm_record_refusal(bool our_fault)
     portEXIT_CRITICAL(&s_count_mux);
 }
 
-void swarm_record_error(void) { swarm_record_refusal(false); }
-
 /* availability = what fraction of everything we were asked for, we actually served.
  * Counts only what the server can observe: handler responses vs handler refusals.
  * A connection dropped before HTTP is parsed (socket pool full, TLS handshake failed)

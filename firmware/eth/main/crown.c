@@ -61,8 +61,6 @@ static esp_netif_ip_info_t s_own_lease;
 static bool s_have_lease;
 static int64_t s_wear_started_us;
 
-const uint8_t *crown_vmac(void) { return VMAC; }
-
 static volatile uint32_t s_current_ip;
 void crown_set_ip(uint32_t ip) { s_current_ip = ip; }
 uint32_t crown_get_ip(void) { return s_current_ip; }

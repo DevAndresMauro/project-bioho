@@ -1,4 +1,4 @@
-# Cabildo mission-control firmware
+# Cabildo firmware
 
 The cabildo: a Waveshare ESP32-S3-Touch-LCD-4.3B - an integrated board with its
 own S3, an 800x480 touch panel and no wires to the fleet. It joins the
@@ -67,7 +67,7 @@ mean the data-pin order; dead touch means the GT911 is at its backup address
 
 ## Five tiles (swipe order)
 
-1. **Mission control.** Header: BIOHO, the crown's address, the current
+1. **Fleet.** Header: BIOHO, the crown's address, the current
    capitán, and an amber release chip whenever an OTA is flowing anywhere in
    the fleet. Left: up to eight tappable node cards - status dot, name,
    role, RSSI bar (which moonlights as an amber progress bar while that node

@@ -39,13 +39,13 @@ Named **Project Biohó**, after Benkos Biohó, who broke his chains and built a 
 
 Measured on the machine itself: fresh TLS connections at **2.9-3.0/s with nothing dropped** (a ~650 ms P-256 handshake is 99% of the toll), warm keep-alive requests in ~40-60 ms at ~40-50 req/s fleet-wide, the splicer's own wire the limit past ~100 req/s - and the site stays up through any single power plug being pulled.
 
-The full architecture, with every diagram: `docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md)`. How it came to be, cascade of failures included: [`STORY.md`](STORY.md).
+The full architecture, with every diagram: [`docs/SYSTEM_DESIGN.md`](docs/SYSTEM_DESIGN.md). How it came to be, cascade of failures included: [`STORY.md`](STORY.md).
 
 ## Firmware
 
 ![A blade at run time, and one tree becoming three images](docs/media/firmware.svg)
 
-Three images from one tree. `bioho_eth` is the blade: a TLS server pinned to its own core (a P-256 handshake is 99% of the cost of a visit), the radio, lwIP and the splicer sharing the other, and a key-gated admin plane that never leaves the LAN. `bioho_display` and `bioho_mission` are the witnesses - and they compile the blades' control-plane sources straight  
+Three images from one tree. `bioho_eth` is the blade: a TLS server pinned to its own core (a P-256 handshake is 99% of the cost of a visit), the radio, lwIP and the splicer sharing the other, and an admin plane that never leaves the LAN. `X-Bioho-Key` gates `POST /ota`, `POST /reset`, and `POST /standby`; the admin GETs stay open on that LAN. `bioho_display` and `bioho_mission` are the witnesses - and they compile the blades' control-plane sources straight  
 from `firmware/eth/main/` by path, so a display can never drift out of protocol with the blades it listens to.
 
 The firmware assumes it will fail, and instruments every way it ever has: each blade TCP-connects its own public port every 7 seconds and stands down from the election when that fails, a watchdog aborts to a coredump if the lwIP thread wedges, and a 4096-record blackbox ring in flash survives reboot, OTA and panic - when a blade dies, it leaves a note saying why.
@@ -62,7 +62,7 @@ joint to the shell: [`docs/hardware/`](docs/hardware/).
 
 You need:
 
-- **2+ LILYGO T-ETH-Lite ESP32-S3 boards** - one serves with no failover; this fleet runs four plus two spares.
+- **2+ LILYGO T-ETH-Lite ESP32-S3 boards** - one serves with no failover; this fleet runs four serving boards plus the vigía and the cabildo.
 - An Ethernet switch, a 5 V supply into USB-C leads, a router you can port-forward on, a **static public IP**, a domain.
 - A computer with [ESP-IDF](https://docs.espressif.com/projects/esp-idf/) **v6.0.2** exported in the shell.
 - Optional: the two display boards + an SK6812 strip ([`docs/hardware/`](docs/hardware/)), the shell, and the bohío
@@ -84,7 +84,7 @@ Then, in order:
     tools/run_tests.sh
    ```
 
-   39 checks over the fleet's decision rules (election, availability, the  balancer's bench), compiled against ESP-IDF's Unity with sanitizers on.  Run them again after any change to `firmware/eth/main/logic.h`.
+   69 tests over the fleet's decision rules (election, availability, the  balancer's bench), compiled against ESP-IDF's Unity with sanitizers on.  Run them again after any change to `firmware/eth/main/logic.h`.
 6. **First flash of each blade over USB** (every later update goes over the air):  The per-board defaults matter: they carry 240 MHz, PSRAM and the TLS  session-ticket config - a plain `idf.py build` produces a slower image  with a different TLS stack shape.
 7. **Displays, if you built them** - plain `idf.py build flash` in `firmware/display` and `firmware/mission`. The cabildo additionally  flashes a baked image of the site into its page partition; regenerate it  after site changes with `firmware/mission/render_page_asset.py` (needs Chrome, nothing else). Later display releases go over the air: hold the touch surface for 4 s to open the OTA window, then `tools/deploy_observer.sh` ([`docs/firmware/ota_deployments.md`](docs/firmware/ota_deployments.md)).
 8. **Open the doors** - forward TCP/80 + TCP/443 to your crown address and point your domain's A record at your public IP. **Never forward the  backend or admin ports.**
@@ -100,7 +100,7 @@ Then, in order:
      tools/deploy.sh
     ```
 
-    Followers first, leader last, four gates per node including the  60-second rollback trial. Re-running is idempotent - lades already on the target image are skipped.
+    Followers first, leader last, four gates per node including the  60-second rollback trial. Re-running is idempotent - blades already on the target image are skipped.
 
 ## Map
 

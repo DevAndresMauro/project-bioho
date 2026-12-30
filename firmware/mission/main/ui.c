@@ -586,7 +586,7 @@ void ui_init(lv_display_t *disp)
      * 404s is a map of what people are probing you for. */
     mk_label(tile_err, 16, 12, &lv_font_montserrat_28, C_ACCENT, "THE LEDGER");
     mk_label(tile_err, 16, 46, &lv_font_montserrat_14, C_DIM,
-             "what each blade served, and every non-2xx it answered - kept off the public page");
+             "what each cimarron served, and every non-2xx it answered - kept off the public page");
     /* the number the whole shelf exists to grow: HTTP 200s, fleet total */
     s_ok_total = mk_label(tile_err, 500, 8, &lv_font_montserrat_28, C_ALIVE, "-");
     lv_obj_set_width(s_ok_total, 284);
@@ -625,7 +625,7 @@ void ui_init(lv_display_t *disp)
         }
     }
     mk_label(tile_err, 16, 444, &lv_font_montserrat_14, C_MUTED,
-             "swipe right for the radio, temperature, then the page - left for mission control");
+             "swipe right for the radio, temperature, then the page - left for the cabildo");
 
     /* ---- tile 2: THE RADIO - the gossip tail ---------------------------- */
     mk_label(tile_radio, 16, 12, &lv_font_montserrat_28, C_ACCENT, "THE RADIO");
@@ -767,7 +767,7 @@ void ui_init(lv_display_t *disp)
     mk_label(s_tile0, 16, 10, &lv_font_montserrat_28, C_ACCENT, "BIOHO");
     {
         static char sub[64];   /* app-desc version is a 32-byte field */
-        snprintf(sub, sizeof(sub), "Cabildo - Mission Control - v%s",
+        snprintf(sub, sizeof(sub), "Cabildo - v%s",
                  esp_app_get_description()->version);
         mk_label(s_tile0, 16, 42, &lv_font_montserrat_16, C_DIM, sub);
     }

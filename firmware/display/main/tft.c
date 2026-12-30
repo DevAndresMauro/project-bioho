@@ -2,6 +2,7 @@
  * ST7789 240x320 over SPI, LVGL via esp_lvgl_port. THREE recolor labels stacked
  * by Y so the header and footer read BIG and only the dense data is small:
  *   s_head - unscii_16 (16px): BIOHO / Vigia / vN-date  (big)
+ *   Unscii has no ó or í, so the glass drops the accents in Biohó and Vigía.
  *   s_loss - unscii_8: Loss ESP-NOW %, its own small line under the head
  *   s_rows - unscii_8  (8px) : the per-node table, columns lined up (small)
  *   s_foot - unscii_16 (16px): quorum / req / avg rssi / served%        (big)

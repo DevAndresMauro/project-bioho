@@ -1,4 +1,4 @@
-# Soldering guide: headers, breakouts, and the meter rituals
+# Soldering guide: blade wires, breakouts, and the meter rituals
 
 ## What soldering actually is (30 seconds of theory)
 
@@ -48,28 +48,28 @@ The rhythm, four beats, ~3 seconds total:
 
 ---
 
-## Header strips - 6 blades (+ display)
+## Blade wires - four tails, no headers
 
 ![Full T-ETH-Lite S3 pin map (vendor card redrawn): silkscreen, GPIO, peripherals, build roles, which side](diagrams/headers.png)
 
-This is the bulk of the work: each T-ETH-Lite gets **two strips - one 16-pin and one 15-pin** (LILYGO ships them matched to the rows - **16-pin → service row, 15-pin → expansion row**). **There is no middle 2×4 header on this board revision** (no PoE-shield footprint) - the two edge rows are the entire job.
+Do not fit the pin-header strips on a blade, and do not run Dupont jumpers from the breakout to the blade. Each blade gets four short 22 AWG tails, soldered into the holes. The strips LILYGO ships stay in the bag. The vigía's DevKitC is the board that still takes headers; that work is the last section.
 
-### Which side do the strips enter? (the one orientation that matters)
-**The RJ45 side - the face where the Ethernet jack's opening, the two buttons (RST + BOOT) and the metal ESP32 can live.** The strip has a **long pin side, a plastic spacer, and a short tail**: it inserts from that face, **long pins pointing up** (that's the Dupont-plug side you'll use forever), spacer flat on the board, short tails poking through to the **other face - the W5500 side - and that's where you solder**. Rule of thumb: if you can see into the Ethernet jack's opening, you're looking at the side the pins must rise from.
+The map is how you find the four holes. You are not installing the strips drawn on it.
 
-**WARNING: this board has NO "flat back" - both faces carry components and full pin silkscreen** (the W5500 chip, the TF-card slot and the POWER/LINK/ACT LEDs live on the *solder* side). Never identify the sides by "components vs bare" or by where labels are printed - identify by **RJ45 opening + buttons + ESP can = pin side; W5500 + TF slot = solder side**.
+### Which face is which
+**The RJ45 side is the face where the Ethernet jack's opening, the two buttons (RST + BOOT), and the metal ESP32 can live.** The silk you read is on that face. The joints are made on the **other face - the W5500 side**.
 
-**Why pins UP and not down (the breadboard doubt):** there are two conventions. Boards that *plug into something* (breadboard, socket, carrier) get pins DOWN - the pins are legs. Boards that live *standalone with jumper wires* get pins UP - the board lies flat on its back and female Duponts push onto the pins from above. Every board in this build is the second kind (nothing here plugs into anything; connections are the RJ45 + a few Duponts), and pins-down would stop a blade lying flat at all - it would stand on 31 pin-legs, wobbling and shorting-prone. So: pins up.
+**WARNING: this board has NO "flat back" - both faces carry components and full pin silkscreen** (the W5500 chip, the TF-card slot and the POWER/LINK/ACT LEDs live on the solder side). Never identify the sides by "components vs bare" or by where labels are printed - identify by **RJ45 opening + buttons + ESP can = silk side; W5500 + TF slot = solder side**.
 
-**The plastic bar rides with the LONG pins, on the component side - never on the solder side.** (In the flipped soldering position it does end up "underneath" in the gravity sense - that's the whole board being upside down, not the strip inserted from the back.) Pre-tack check per strip: long pins + plastic on the jack's side; only short ~3 mm bare stubs on the W5500 side. Long pins poking from the W5500 side = inserted backwards, pull it out. The iron never works near the plastic - melt it and the pins wander. On the solder side, also keep the iron's barrel clear of the **TF-card slot** at the can end (its shell tabs are factory-soldered and grounded - extra solder on a tab is harmless if isolated, but a melted shell is avoidable).
+On the solder side, keep the iron's barrel clear of the **TF-card slot** at the can end (its shell tabs are factory-soldered and grounded - extra solder on a tab is harmless if isolated, but a melted shell is avoidable). A header strip standing on 31 pins would stop the blade lying flat in the bohío. That is another reason the strips stay off.
 
 ### Real pin map (vendor pinout, LILYGO T-ETH-Lite ESP32-S3)
 Every wire this build ever attaches lands on **one row - the SERVICE ROW** (the edge whose corner pin reads `5V-IN`, up at the ESP-can end). The other row is the **expansion row**: all free IO, untouched by the core build. Wire by the silkscreen on your board; the map:
 
 | service row (can end → jack end) | GPIO | in this build |
 |---|---|---|
-| `5V-IN` | - | **POWER IN**: breakout's red Dupont. Net `VBUS` → ideal-diode Q1 → internal `VCC5V` rail |
-| `GND` | - | **POWER IN**: breakout's black Dupont |
+| `5V-IN` | - | **POWER IN**: breakout's red wire. Net `VBUS` → ideal-diode Q1 → internal `VCC5V` rail |
+| `GND` | - | **POWER IN**: breakout's black wire |
 | `TXD` | 43 | free (UART0 console pins - unused in this build) |
 | `RXD` | 44 | free (UART0 console pins - unused in this build) |
 | `RST` | - | the RST button does this - never wired |
@@ -79,74 +79,70 @@ Every wire this build ever attaches lands on **one row - the SERVICE ROW** (the 
 | `GND` | - | spare ground |
 | `5V` | - | = `VCC5V`, the post-protection internal rail (schematic-confirmed - hence silent to `5V-IN`) - never feed power here, do-not-wire |
 
-Expansion row (can end → jack end): `3V3 · 04 · 05* · 06* · 07* · 15 · 16 · 17 · 18 · 08 · 19 · 20 · 03 · GND · 3V3` - all free IO except **`03` = strapping, never wire**. `*` = doubles as the TF-card SPI, relevant only if a card is ever inserted. GPIO **09-14 are consumed by the W5500 on-board** and appear on no header. The strapping rule as it lands on this board: `00`, `03`, `46` get solder (mechanical strength), never a wire; `45` lives on the separate 3-hole header (P4: `47`/`48`/`45`, near the PoE footprint) - stays bare. Schematic bonus: expansion-row `19`/`20` are **USB_N/USB_P, the S3's native USB-Serial-JTAG** - land a USB-C breakout's D-/D+ there (plus `5V-IN`/`GND`) and a blade flashes DevKitC-style over `/dev/cu.usbmodem*`. That is exactly what the 4-pin breakout harness does (breakout-pins section; chain detail in `power_circuits.md`, two islands). Full schematic: the T-ETH-Lite-S3 PDF in LILYGO's `LilyGO-T-ETH-Series` GitHub repo.
+Expansion row (can end → jack end): `3V3 · 04 · 05* · 06* · 07* · 15 · 16 · 17 · 18 · 08 · 19 · 20 · 03 · GND · 3V3` - all free IO except **`03` = strapping, never wire**. `*` = doubles as the TF-card SPI, relevant only if a card is ever inserted. GPIO **09-14 are consumed by the W5500 on-board** and appear on no header. The strapping rule as it lands on this board: `00`, `03`, `46`, and `45` stay bare. `45` lives on the separate 3-hole header (P4: `47`/`48`/`45`, near the PoE footprint). Schematic bonus: expansion-row `19`/`20` are **USB_N/USB_P, the S3's native USB-Serial-JTAG**. The four tails land there, plus `5V-IN` and `GND`, and a blade flashes over `/dev/cu.usbmodem*`. Chain detail is in `power_circuits.md`. Full schematic: the T-ETH-Lite-S3 PDF in LILYGO's `LilyGO-T-ETH-Series` GitHub repo.
 
-**Strip↔row matching:** the supplied strips are **one 16-pin + one 15-pin per blade**, matched to the rows - the 16-pin strip is the **service row**, the 15-pin strip is the **expansion row** (15 holes; the vendor card's 15 labels are complete). Nothing to snip, nothing unlabelled - if a strip won't span its row, you've swapped them.
-
-### Tack-and-square method (why headers don't come out crooked)
-A free-floating strip tilts while you solder. So:
-
-1. **TACK** one end pin only. Hold the strip in place with a scrap of masking tape on the top while you do this first joint.
-2. **SQUARE** - look at the board edge-on. Is the strip standing at a clean 90°? If it leans, press the iron back onto **that one tacked pin** to re-melt it and nudge the strip upright with a finger (on the plastic, not the hot pin). Eutectic re-freezes the instant you lift.
-3. **TACK THE FAR END** - solder the opposite-end pin. Re-check square. Now the strip is locked; remove the tape.
-4. **RUN THE ROW** - solder every remaining pin in the touch-feed-out rhythm, ~3 s each. Then inspect the whole row under raking light before touching the next strip.
-
-### Meter check per finished board (before it EVER sees power)
-
-**Setup (once):** black → COM, red → V/Ω, mode = continuity •))) via FUNC/SEL (never AUTO - no beep, range-hunts). Tips together = beep. Probe the **long pins under the board, at the BASE**. This ritual is blades-only - the display DevKitC has its own mini-ritual (display node headers).
-
-**THE ROUNDS - glance card:**
-
-| Round | Touches | Pass |
+| wire | breakout hole | blade hole |
 |---|---|---|
-| **1 RAILS** | `5V-IN`↔`GND` · `3V3`↔`GND` · `5V-IN`↔`3V3` | all SILENT (dying chirp = caps, fine; solid beep = SHORT → stop, find it) |
-| **2 WALK** | every neighbour pair, both rows (16+15 pins = 29 pairs) | all SILENT (any solid beep = bridge → reheat, drag, re-test that pair) |
-| **3 BEEPS** | `GND`(2)↔`GND`(15) · `GND`↔exp `GND` · `3V3`(1)↔`3V3`(15) · `GND`↔TF shell | all BEEP (silence = joint wet the pin, missed the pad → reheat on the PAD) |
-| **4 DIODE** | diode mode `->|-`: red `5V-IN`, black `5V`(16), at pin base | **0.50 V ± 0.05** forward; swapped probes = OL |
-| *(opt)* **BUTTONS** | `GND`↔`RST` while holding RST; `GND`↔`00` while holding BOOT | beeps only while held (or skip - the first flash proves the buttons anyway) |
+| red | `VBUS` | `5V-IN` |
+| black | `GND` | `GND` |
+| white | `D-` | `19` (USB_N) |
+| green | `D+` | `20` (USB_P) |
 
-**Notes (the why):**
-- Any pin of a rail works: the 3× `GND` and 2× `3V3` are one net each. Handy rails combo: the adjacent `GND`↔`3V3` at the expansion row's jack end.
-- **RJ45 shell exempt** - Ethernet shields are cap-coupled/floating by design; silence there is normal. Never probe the jack's gold fingers (transformer windings, not ground).
-- `5V-IN` = net **VBUS**, alone behind ideal-diode Q1 → no continuity-reachable second point exists (PoE `5V IN` holes = `POE_5V` behind Schottky D7; `5V`(16) = `VCC5V` itself - do-not-wire). Round 4's body-diode drop **is** the power-entry bond proof. Schematic sheet 2 (LILYGO's `LilyGO-T-ETH-Series` repo).
-- The meter can't judge signal joints (their nets end inside chips) - rake-light visual is their test. Buttons with two hands: F-F Dupont onto a GND long pin, black probe tip into its other end = hands-free ground.
-- **At first power-up (A2), DC-volts mode:** `5V`(16)↔`GND` ≈ **4.9-5.25 V, 5.2 typical** (powered, Q1's ideal-diode FET is fully ON = millivolt drop; the cold ~0.5 V reading is its body diode, a different mode), then `3V3`↔`GND` ≈ 3.3 V = the powered proof of the whole chain (the red LED says the same with less precision).
+On an upright breakout the `D+` and `D-` silk is swapped relative to the flat boards. Follow the printed labels, not the position you remember from the last board. CC and SBU stay empty.
 
-### Adjacent-pin caution
-Header pins sit 2.54 mm apart - close enough that a heavy hand bridges them. Keep feeds to ~2 mm nibbles. A bridge is a 5-second fix (drag or wick), not a disaster - but catch it now, not at power-up.
+### The four joints
+Same touch-feed-out rhythm as any other joint. Strip a few millimetres, tin the tail, then heat the pad and the wire together and feed solder to the junction. One wire, one hole. Inspect under raking light before the next tail. The holes sit 2.54 mm apart, so keep each feed to a ~2 mm nibble. A bridge is a 5-second fix (drag or wick), and it has to be caught before power.
+
+### Meter check per finished blade (before it EVER sees power)
+
+**Setup (once):** black → COM, red → V/Ω, mode = continuity •))) via FUNC/SEL (never AUTO - no beep, range-hunts). Tips together = beep. Probe the soldered tails, not the empty holes beside them. The vigía's DevKitC has its own ritual in the last section.
+
+| Touch | Pass |
+|---|---|
+| breakout `VBUS` ↔ blade `5V-IN` | beep |
+| breakout `GND` ↔ blade `GND` | beep |
+| breakout `D-` ↔ blade `19` | beep |
+| breakout `D+` ↔ blade `20` | beep |
+| blade `5V-IN` ↔ `GND` | silence (a solid beep is a short: stop) |
+| `D+` ↔ `D-`, and each of them ↔ `VBUS` and ↔ `GND` | silence |
+
+**Notes:**
+- `5V-IN` is net **VBUS**, alone behind ideal-diode Q1. The pin marked `5V` is `VCC5V`, after that diode. Never feed power there.
+- **RJ45 shell exempt.** Ethernet shields are cap-coupled. Never probe the jack's gold fingers.
+- **At first power-up, DC-volts mode:** `5V`↔`GND` ≈ **4.9-5.25 V, 5.2 typical**, then `3V3`↔`GND` ≈ 3.3 V. The red LED says the same thing with less precision. One blade at a time.
 
 ---
 
-## Breakout pins - 4 blades, 4 breakouts, 4 pins each = 16 joints
+## Breakout wires - 4 blades, 4 wires each = 16 joints
 
 ![Per-pin breakout map: every breakout carries the full 4-pin harness](diagrams/breakout.png)
 
 Four Adafruit boards - one per blade - across three SHAPES (forget product numbers): **FLAT** (port lies along the edge), **UPRIGHT/VERTICAL** (port points up - this shape's D+/D- hole order is REVERSED), **RECESSED-PORT** (port sunk into a cutout, made for flush panel mounting). All of them are "downstream" boards = the 5.1 kΩ CC resistors that tell a USB-C source a sink is attached are already on the PCB - which is exactly why the CC/SBU holes never get wired. The fuse-board sockets are dumb: plus and minus only (`power_circuits.md`).
 
-**Every breakout gets the same four pins: `GND`, `VBUS`, `D-`, `D+`.** The full harness is what lets any blade be flashed over its own cable - `power_circuits.md`'s two-islands section carries the reason.
+**Every breakout gets the same four wires: `GND`, `VBUS`, `D-`, `D+`.** The full harness is what lets any blade be flashed over its own cable - `power_circuits.md`'s two-islands section carries the reason.
 
 ### Hole map (FLAT board shown; all shapes carry the same four nets)
 The 8 holes in silkscreen order (the labels **zigzag between two printed lines** - each label still belongs to one hole; order verified from Adafruit's own PCB design file):
 
-| hole | pin? | wired to (later, F-F Duponts) |
+| hole | wire? | soldered to |
 |---|---|---|
-| `GND` | ● PIN | black → blade `GND` |
-| `VBUS` | ● PIN | red → blade `5V-IN` |
+| `GND` | black wire | blade `GND` |
+| `VBUS` | red wire | blade `5V-IN` |
 | `SBU2` | ✕ empty | never |
 | `CC1` | ✕ empty | never (its 5.1k resistor lives on the board) |
-| `D-` | ● PIN | → blade `19` (USB_N, expansion row) |
-| `D+` | ● PIN | → blade `20` (USB_P, expansion row) |
+| `D-` | white wire | blade `19` (USB_N, expansion row) |
+| `D+` | green wire | blade `20` (USB_P, expansion row) |
 | `SBU1` | ✕ empty | never |
 | `CC2` | ✕ empty | never |
 
-The four wanted holes form **two adjacent pairs**, so the included 8-pin strip snaps into two 2-pin pieces (`GND`+`VBUS` and `D-`+`D+`) - no singles needed. **Why the data pins matter:** plugged into the PC, the breakout powers AND USB-connects its blade (hold BOOT, tap RST → `/dev/cu.usbmodem*` → esptool) - the whole flash path with no UART bridge. The D+/D- Duponts never come off.
+The four wanted holes form **two adjacent pairs** (`GND`+`VBUS` and `D-`+`D+`). Solder the wires into those holes. Do not fit the breakout's pin strip. **Why the data wires matter:** plugged into the PC, the breakout powers AND USB-connects its blade (hold BOOT, tap RST → `/dev/cu.usbmodem*` → esptool) - the whole flash path with no UART bridge. The four tails stay soldered.
 
 ### Shape notes
 - **UPRIGHT-PORT:** TWO identical 8-hole rows on opposite edges - pick either. **Its D+/D- hole order is REVERSED vs the flat and recessed boards** - wire by the silkscreen label, never by position copied from another board.
 - **RECESSED-PORT:** same row layout as the flat board.
 
 ### Method
-Pin in from the top (long pins up on the connector/label side, solder the tails on the bare underside - same convention and reason as the blades), tack, check vertical, finish. Same joint as the header rows, on bigger and lonelier pads; a scrap of tape over the top holds these tiny boards still.
+Feed each wire in from the label side and solder it on the bare underside. Same joint as the blade holes, on bigger and lonelier pads. A scrap of tape holds these tiny boards still.
 
 ### Breakout meter checklist (per board)
 **COLD - continuity •))):**
@@ -175,8 +171,8 @@ One 5 V source per blade at a time - **whoever holds the C-cable IS the power so
 
 This is the one step that turns "I hope I wired it right" into "I know." With the multimeter in **continuity (beep) mode**, per blade, **before** first power-up:
 
-1. Breakout **VBUS pin ↔ blade `5V-IN` pin** (through the Dupont jumper) → **beeps** (connected).
-2. Breakout **GND pin ↔ blade `GND` pin** → **beeps**.
+1. Breakout **VBUS ↔ blade `5V-IN`** (through the soldered red tail) → **beeps** (connected).
+2. Breakout **GND ↔ blade `GND`** (through the soldered black tail) → **beeps**.
 3. Blade **`5V-IN` ↔ `GND`** → **silence** (NO beep). *A beep here = a short; find and fix it before power, or you damage the board.*
 
 Passed all three? Plug in that blade’s C-to-C from the fuse board. The blade's onboard power LED lights; nothing gets more than mildly warm. Wait, watch for 20 s, then move to the next blade. **One board at a time** - if something's wrong you want it isolated to one board, not smoking across four.
@@ -189,7 +185,7 @@ Passed all three? Plug in that blade’s C-to-C from the fuse board. The blade's
 - **Hot iron discipline:** it looks identical hot and cold. Return it to the stand every single time you let go. 320 °C brands skin instantly.
 - **Leaded solder:** wash hands before eating; don't eat/drink at the bench; ventilate.
 - **ESD:** touch a radiator before handling boards; hold by edges; don't build on carpet in socks.
-- **Strapping pins:** headers are mechanical, so no signal-pin risk while soldering them - but when you wire signals later, GPIO **0, 3, 45, 46** stay clear.
+- **Strapping pins:** GPIO **0, 3, 45, 46** stay bare. The four tails land only on `5V-IN`, `GND`, `19`, and `20`.
 
 ---
 
@@ -201,8 +197,8 @@ Passed all three? Plug in that blade’s C-to-C from the fuse board. The blade's
 | Joint looks dull/grainy | Moved before it froze, or too cool | Reheat 2-3 s until it flashes shiny, hold dead still 2 s |
 | Two pins bridged | Too much solder | Drag clean hot tip across the gap; or wick with braid |
 | Pad lifted / ring came off | Too much heat too long (>~10 s on one spot) | Rare on plated holes; if it happens, the pin still works via the other side's pad - or move to a spare board |
-| Strip crooked | Tacked both ends before squaring | Reheat one end pin, nudge upright, re-tack |
-| Whole thing intimidating | First time | Do all of `spare-2` before judging yourself; joint #30 is a different experience from joint #1 |
+| Tail crooked in the hole | Moved before the joint froze | Reheat that one joint, hold the wire still, lift the iron |
+| Whole thing intimidating | First time | Finish one blade, meter it, and power it alone before starting the next |
 
 ---
 

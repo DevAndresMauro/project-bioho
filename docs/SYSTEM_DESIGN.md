@@ -19,8 +19,8 @@ Each folder owns its own `diagrams/` with every image the docs embed.
 | Member | Board | Role |
 |---|---|---|
 | N1..N4 | LILYGO T-ETH-Lite ESP32-S3 (W5500 wired Ethernet) | serving blade; one of them is elected leader |
-| Display (vigía) | diymore ESP32-S3 DevKitC N16R8 + 2.8" ST7789 TFT + SK6812 rail | witness - paints the fleet on glass and light |
-| Mission Control (cabildo) | Waveshare ESP32-S3-Touch-LCD-4.3B | witness - touch dashboard |
+| Vigía | diymore ESP32-S3 DevKitC N16R8 + 2.8" ST7789 TFT + SK6812 rail | witness - paints the fleet on glass and light |
+| Cabildo | Waveshare ESP32-S3-Touch-LCD-4.3B | witness - touch dashboard |
 
 Identity lives in one ledger, `firmware/eth/main/swarm_identity.c`, keyed by each board's factory eFuse MAC. A board not in the ledger boots, says so, and serves nothing. 
 
@@ -134,7 +134,7 @@ Consumers: the election, the public `/roster` JSON (which never carries addresse
 
 - **Public**: the site's live fleet table polls `/roster` every 3 s - roles, status in plain words, served counts, link bars, die temperature, the load balancer's ledger, fleet p50/p95 averaged over the serving blades. No IPs, no MACs, no internal ports.
 - **Vigía (2.8")**: identity and firmware version, radio-loss line, roster with per-blade served counts, fleet totals and availability, rail mirror, tap-to-blank, and a touch-held OTA window.
-- **Cabildo (4.3")**: four tiles - mission control (status and served columns, fleet-wide traffic chart, chronicle with the reboot coroner, reign records), THE LEDGER (per-blade HTTP-200s above the refusal table), THE RADIO (the gossip tail, 45 s window, seq-gap markers), and the served page itself, baked to RGB565 at build time.
+- **Cabildo (4.3")**: five tiles - fleet (status and served columns, fleet-wide traffic chart, chronicle with the reboot coroner, reign records), THE LEDGER (per-blade HTTP-200s above the refusal table), THE RADIO (the gossip tail, 45 s window, seq-gap markers), TEMPERATURE (24 hours, six dies, 5-minute buckets), and the served page itself, baked to RGB565 at build time.
 - **LED rail** (6x SK6812 RGBW, one pixel per member, one global brightness cap): lost red, booting white fast-blink, release white slow-blink, benched white solid, balancing gold (`#e6c229`), serving faint green, vigía deepest blue, cabildo deepest purple, OTA window cyan slow-blink across the rail.  
 White and faint-green states are driven at 120/255 before the cap. The full law is [`firmware/display_led.md`](firmware/display_led.md).
 - **Flight recorder**: every node keeps a blackbox ring in flash (4096 events, survives reboots and OTAs, `GET :8443/blackbox`) plus a coredump partition (`GET :8443/coredump`, read with `espcoredump.py`). Between them, no reboot goes unexplained - the heartbeat carries the cause.
@@ -158,7 +158,7 @@ All slots are dual, and partition-table changes are the one thing that still req
 ## Security posture
 
 - **Two forwards, one speaker**: only the crown answers the world; followers are wire-silent. From outside, the swarm is one quiet machine.
-- **Port split**: everything administrative lives on 8443, LAN-only, never forwarded, key-gated (`X-Bioho-Key`, minted by `tools/gen_secrets.sh`into a gitignored header). The backend port likewise never leaves the LAN.
+- **Port split**: everything administrative lives on 8443, LAN-only, never forwarded. `X-Bioho-Key` (minted by `tools/gen_secrets.sh` into a gitignored header) gates `POST /ota`, `POST /reset`, and `POST /standby`. The GETs on that port — roster with addresses, blackbox, coredump, and cpu — are open to anyone on the LAN. The backend port likewise never leaves the LAN.
 - **Encrypted control plane**: ESP-NOW with PMK/LMK from the same secrets header. A neighbour cannot vote in the election.
 - **No egress**: blades speak when spoken to. The only outbound traffic is DHCP and ARP.
 - **Public JSON discipline**: `/roster` carries no addresses; the page carries no internal ports, no MAC, no LAN topology. Cross-origin reads of the roster are refused; robots are asked to leave it alone.

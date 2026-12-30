@@ -31,9 +31,10 @@ boards - wire by silkscreen, meter every pair.**
 
 **vigía (display DevKitC) and the cabildo (4.3" panel):** each has its own USB-C port and one plain C-cable to the PC. Zero Duponts - the port is the factory USB hookup.
 
-*Details: the data Duponts stay on permanently. The #1 wiring error is swapped data
-lines - blade powers but never enumerates; the fix is swapping the two data Duponts, and
-the vertical breakout's reversed hole order is exactly where that error waits.*
+*Details: the four data and power tails stay soldered. There are no Duponts between
+the breakout and the blade. The #1 wiring error is swapped data lines - the blade powers
+but never enumerates; the fix is swapping the white and green tails, and the vertical
+breakout's reversed hole order is exactly where that error waits.*
 
 ---
 

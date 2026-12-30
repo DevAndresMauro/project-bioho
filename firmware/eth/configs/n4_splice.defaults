@@ -1,3 +1,4 @@
+# Optional bench overlay. CI and the fleet build do not pass this file.
 # N4 testbed overlay (doc 36) - stack AFTER sdkconfig.defaults and
 # boards/lilygo.defaults:
 #   idf.py -B build.n4test -D SDKCONFIG=build.n4test/sdkconfig \

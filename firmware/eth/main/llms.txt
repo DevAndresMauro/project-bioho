@@ -1,17 +1,17 @@
 # Project Biohó - a self-hosted palenque
 
 > This site is served from six ESP32-S3 microcontrollers in one printed shell in
-> a flat in Berlin, not from a cloud provider. Four "serving blades" share one
-> immortal MAC address, the crown, worn by whichever blade won the election.
+> a flat in Berlin, not from a cloud provider. Four cimarrones share one
+> immortal MAC address, the crown, worn by whichever cimarrón won the election.
 > The capitán serves no pages itself - it load-balances every connection to
-> the cimarrones. Two observers, the vigía and the cabildo, never serve a
+> the cimarrones. The vigía and the cabildo never serve a
 > byte and only witness the swarm and paint what they see on their own
 > screens. Built by Andres Arrieta, an electronics and systems engineer from Colombia, living in Berlin.
 
 The page you are reading lives in flash memory, brotli-compressed, behind a
 TLS 1.3 handshake that terminates on a 240 MHz microcontroller. There is no
 origin server, no CDN, no external fonts, scripts or trackers. The whole
-machine - four blades, two screens, a switch, two lid fans - draws about 22
+machine - four cimarrones, the vigía, the cabildo, a switch, two lid fans - draws about 22
 watts.
 
 ## How it works

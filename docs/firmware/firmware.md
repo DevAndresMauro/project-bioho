@@ -15,7 +15,7 @@ the implementation reference:
 - [`display_led.md`](display_led.md) - the vigía: 2.8" roster glass and
   the LED rail
 - [`display_mission_control.md`](display_mission_control.md) - the
-  cabildo: 4.3" touch mission control, four tiles
+  cabildo: 4.3" touch dashboard, five tiles
 - [`ota_deployments.md`](ota_deployments.md) - releases: the update
   door, blade deploys, the observer OTA window
 
