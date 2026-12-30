@@ -13,11 +13,16 @@
 #include <netinet/tcp.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <unistd.h>
 #include <sys/socket.h>
 #include "esp_app_desc.h"
 #include "esp_timer.h"
 #include "esp_log.h"
 #include "esp_rom_crc.h"
+#include "esp_idf_version.h"
+#include "esp_netif.h"
+#include "lwip/priv/tcp_priv.h"
+#include "lwip/timeouts.h"
 #include "swarm.h"
 #include "blackbox.h"
 #include "cpustat.h"
@@ -127,7 +132,70 @@ static int64_t s_standby_until_us;
  * has no stickiness, so without it a leader whose pool merely drained takes
  * the crown straight back: two handovers for one hiccup (bioho_probe_fit). */
 #define PROBE_HOLD_DOWN_MS 60000
+/* A relay loop that has not finished a turn for this long is serving nobody. */
+#define PROBE_SPLICE_STALL_MS 5000
 static volatile uint8_t  s_probe_fails;
+static volatile uint32_t s_dbl_close_averted;   /* failed session opens: each was a double close before the close hook */
+static volatile uint32_t s_half_open_reaped;
+
+/* WHO HOLDS THE POOL. Counted on lwIP's own thread. "held" are blocks tcp_alloc
+ * will not evict. "half" are SYN_RCVD: a handshake nobody finished. */
+typedef struct {
+    uint8_t door, tls, plain, admin, out, held, half;
+} pcb_who_t;
+
+static esp_err_t pcb_who_cb(void *ctx)
+{
+    pcb_who_t *w = ctx;
+    for (struct tcp_pcb *p = tcp_active_pcbs; p; p = p->next) {
+        if (p->local_port == CONFIG_BIOHO_SPLICE_PORT)       w->door++;
+        else if (p->local_port == CONFIG_BIOHO_PUBLIC_PORT)  w->tls++;
+        else if (p->local_port == 80)                        w->plain++;
+        else if (p->local_port == 8443)                      w->admin++;
+        else                                                 w->out++;
+        if (p->state < FIN_WAIT_1 || p->state == CLOSE_WAIT) w->held++;
+        if (p->state == SYN_RCVD) w->half++;
+    }
+    return ESP_OK;
+}
+
+static int pcb_who_print(char *out, size_t cap)
+{
+    pcb_who_t w = {0};
+    if (esp_netif_tcpip_exec(pcb_who_cb, &w) != ESP_OK) return 0;
+    int n = snprintf(out, cap, "pcb by port: splice=%u tls=%u :80=%u admin=%u out=%u | held=%u half-open=%u\n",
+                     w.door, w.tls, w.plain, w.admin, w.out, w.held, w.half);
+    return n < 0 ? 0 : n;
+}
+
+/* THE HALF-OPEN REAPER. On lwIP's own timer wheel. */
+#define HALF_OPEN_SWEEP_MS 250
+static void half_open_reap(void *arg)
+{
+    (void)arg;
+    for (struct tcp_pcb_listen *l = tcp_listen_pcbs.listen_pcbs; l; l = l->next) {
+        for (;;) {
+            struct tcp_pcb *oldest = NULL;
+            uint16_t n = 0;
+            for (struct tcp_pcb *p = tcp_active_pcbs; p; p = p->next) {
+                if (p->state != SYN_RCVD || p->listener != l) continue;
+                n++;
+                if (!oldest || (uint32_t)(tcp_ticks - p->tmr) > (uint32_t)(tcp_ticks - oldest->tmr)) oldest = p;
+            }
+            if (!oldest || !bioho_half_open_reap((uint32_t)(tcp_ticks - oldest->tmr), n, l->backlog)) break;
+            tcp_abandon(oldest, 0);
+            s_half_open_reaped++;
+        }
+    }
+    sys_timeout(HALF_OPEN_SWEEP_MS, half_open_reap, NULL);
+}
+
+static esp_err_t half_open_reap_arm(void *ctx)
+{
+    (void)ctx;
+    sys_timeout(HALF_OPEN_SWEEP_MS, half_open_reap, NULL);
+    return ESP_OK;
+}
 static volatile uint32_t s_stood_down_ms;   /* ms stamp of the last sick-level failure, 0 = never */
 static volatile int64_t s_probe_ran_us;
 static int s_probe_err_prev;                /* errno of the streak's first failure, for the record */
@@ -183,12 +251,23 @@ static void probe_task(void *arg)
         /* Visitors admitted since the previous probe, read AFTER the connect so
          * the window covers it. A listener that admitted anyone is alive by
          * direct evidence, whatever our own connect met (bioho_probe_judge). */
-        uint32_t admitted = 0;
+        uint32_t admitted = 0, stall_ms = 0;
         if (splice_stats_get(&st)) {
             admitted = st.accepted - admitted_seen;
             admitted_seen = st.accepted;
+            stall_ms = st.stall_ms;
         }
         v = bioho_probe_judge(v, admitted);
+        /* The splicer's pulse, last so nothing softens it. A stalled relay
+         * loop walks the same road as a dead port. */
+        bool pulse_dead = v != BIOHO_PROBE_DEAD
+                          && bioho_probe_pulse(v, stall_ms, PROBE_SPLICE_STALL_MS) == BIOHO_PROBE_DEAD;
+        v = bioho_probe_pulse(v, stall_ms, PROBE_SPLICE_STALL_MS);
+        if (pulse_dead) {
+            ESP_LOGE(TAG, "the splicer's relay loop has not turned for %lu ms", (unsigned long)stall_ms);
+            blackbox_event(BBX_SPLICE, (uint16_t)(stall_ms / 1000), "relay loop stalled %lus",
+                           (unsigned long)(stall_ms / 1000));
+        }
         s_probe_ran_us = esp_timer_get_time();
         uint8_t before = s_probe_fails;
         s_probe_fails = bioho_probe_streak(before, v);
@@ -582,6 +661,55 @@ static esp_err_t standby_post_handler(httpd_req_t *req)
 }
 static const httpd_uri_t standby_uri = { .uri = "/standby", .method = HTTP_POST, .handler = standby_post_handler };
 
+/* GET /probe - the self-probe's view of the pool. Same door as the other
+ * admin GETs: on the LAN, no key. */
+static esp_err_t probe_get_handler(httpd_req_t *req)
+{
+    char body[1400];
+    uint16_t a = 0, tw = 0, l = 0;
+    swarm_pcb_census(&a, &tw, &l);
+    int n = snprintf(body, sizeof(body),
+                     "probe fails=%u double_close_averted=%lu half_open_reaped=%lu tcpip_stall=%lus "
+                     "pcb active=%u tw=%u listen=%u\n",
+                     s_probe_fails, (unsigned long)s_dbl_close_averted,
+                     (unsigned long)s_half_open_reaped, (unsigned long)swarm_tcpip_stall_s(),
+                     a, tw, l);
+    if (n < 0) n = 0;
+    if ((size_t)n < sizeof(body)) n += pcb_who_print(body + n, sizeof(body) - (size_t)n);
+    if ((size_t)n < sizeof(body)) splice_dump(body + n, sizeof(body) - (size_t)n);
+    httpd_resp_set_type(req, "text/plain");
+    httpd_resp_sendstr(req, body);
+    return ESP_OK;
+}
+static const httpd_uri_t probe_uri = { .uri = "/probe", .method = HTTP_GET, .handler = probe_get_handler };
+
+/* POST /radiotest?mode=0..2 - inject a mute so the ladder can be proven.
+ * Same key as /ota. Mode 0 clears it. */
+static esp_err_t radiotest_post_handler(httpd_req_t *req)
+{
+    char key[BIOHO_KEY_BUF] = {0};
+    if (httpd_req_get_hdr_value_str(req, "X-Bioho-Key", key, sizeof(key)) != ESP_OK
+        || !ota_key_ok(key)) {
+        httpd_resp_set_status(req, "403 Forbidden");
+        httpd_resp_sendstr(req, "bad key\n");
+        return ESP_FAIL;
+    }
+    int mode = 0;
+    char q[32];
+    if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK) {
+        char v[8];
+        if (httpd_query_key_value(q, "mode", v, sizeof(v)) == ESP_OK) mode = atoi(v);
+    }
+    if (mode < 0) mode = 0;
+    if (mode > 2) mode = 2;
+    int rc = swarm_radio_fault_test((uint8_t)mode);
+    char msg[48];
+    snprintf(msg, sizeof(msg), "radiotest %d rc %d\n", mode, rc);
+    httpd_resp_sendstr(req, msg);
+    return ESP_OK;
+}
+static const httpd_uri_t radiotest_uri = { .uri = "/radiotest", .method = HTTP_POST, .handler = radiotest_post_handler };
+
 /* ---- port 80: nothing lives here but a signpost to TLS -------------------- */
 /* The only hosts we will ever redirect to. A reflected Host header would make this
  * an open redirect, and a hardcoded LAN fallback would leak the private address to
@@ -721,6 +849,8 @@ static esp_err_t nodelay_open(httpd_handle_t hd, int sockfd)
     return ESP_OK;
 }
 
+static void sess_close_once(httpd_handle_t hd, int sockfd);
+
 static void ssl_common(httpd_ssl_config_t *c)
 {
     c->servercert = servercert_start;
@@ -731,6 +861,24 @@ static void ssl_common(httpd_ssl_config_t *c)
     c->httpd.recv_wait_timeout = 5;
     c->httpd.send_wait_timeout = 5;
     c->httpd.lru_purge_enable = true;
+    c->httpd.close_fn = sess_close_once;   /* see THE DOUBLE CLOSE */
+}
+
+/* THE DOUBLE CLOSE. IDF v6.0.2 closes a socket twice when a session fails to
+ * open: httpd_sess_delete, then httpd_accept_conn. lwIP reissues the fd, and
+ * the second close kills whoever inherited it. On 2026-11-09 that left the
+ * site dark for about two hours behind a healthy roster. If our transport
+ * context is already gone, the accept path still owns the close. */
+#if ESP_IDF_VERSION != ESP_IDF_VERSION_VAL(6, 0, 2)
+#error "sess_close_once is written against IDF v6.0.2's double close. Re-read httpd_sess_new and httpd_accept_conn before building on another release."
+#endif
+static void sess_close_once(httpd_handle_t hd, int sockfd)
+{
+    if (httpd_sess_get_transport_ctx(hd, sockfd) == NULL) {
+        s_dbl_close_averted++;
+        return;
+    }
+    close(sockfd);
 }
 
 void serve_start(void)
@@ -802,6 +950,7 @@ void serve_start(void)
      * takes +2. Getting this wrong costs the node its OTA door. */
     adm.httpd.ctrl_port = ESP_HTTPD_DEF_CTRL_PORT + 2;
     adm.httpd.max_open_sockets = 2;
+    adm.httpd.max_uri_handlers = 11;   /* ota, roster, reset, standby, probe, radiotest, blackbox, coredump, cpu */
 
     httpd_handle_t admin = NULL;
     if (httpd_ssl_start(&admin, &adm) == ESP_OK) {
@@ -813,6 +962,8 @@ void serve_start(void)
         httpd_register_uri_handler(admin, &bbx_uri);    /* the flight recorder */
         httpd_register_uri_handler(admin, &core_uri);   /* raw panic core, if any */
         httpd_register_uri_handler(admin, &cpu_uri);    /* where the CPU actually goes */
+        httpd_register_uri_handler(admin, &probe_uri);
+        httpd_register_uri_handler(admin, &radiotest_uri);
         register_err_counters(admin);
         cpustat_start();
         ESP_LOGI(TAG, "admin: /ota over TLS on port %d - NEVER forward this port", OTA_ADMIN_PORT);
@@ -828,6 +979,7 @@ void serve_start(void)
     red.ctrl_port = ESP_HTTPD_DEF_CTRL_PORT + 3;
     red.uri_match_fn = httpd_uri_match_wildcard;
     red.max_uri_handlers = 1;
+    red.lru_purge_enable = true;   /* a stuck redirect must not hold a socket */
     red.max_open_sockets = 2;         /* a redirect is one-shot; the default 7 blew the
                                        * LWIP socket pool and wedged the crown wearer's TLS */
     if (httpd_start(&plain, &red) == ESP_OK) {
@@ -837,4 +989,5 @@ void serve_start(void)
     } else {
         ESP_LOGW(TAG, "port 80 redirect failed to start (non-fatal)");
     }
+    esp_netif_tcpip_exec(half_open_reap_arm, NULL);
 }

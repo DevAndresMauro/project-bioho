@@ -66,6 +66,22 @@ for m in alive:
 ")
 [ "${#NODES[@]}" -gt 0 ] || { echo "fleet did not answer on $SEED:8443"; exit 1; }
 
+current_ip() {    # $1 = member name, $2 = fallback ip -> where it lives NOW
+  # A blade's DHCP lease can move on reboot. A gate that kept polling the
+  # pre-reboot address aborted two healthy releases on 2026-11-05. Ask the
+  # crown wearer's roster every time.
+  local got
+  got=$(curl -k -s --max-time 5 "https://$SEED:8443/roster" 2>/dev/null | python3 -c "
+import json,sys
+try:
+    r = json.load(sys.stdin)
+    m = [x for x in r['members'] if x['name'] == sys.argv[1]][0]
+    if m.get('state') == 'alive' and m.get('ip', '0.0.0.0') != '0.0.0.0':
+        print(m['ip'])
+except Exception:
+    pass" "$1" 2>/dev/null)
+  echo "${got:-$2}"
+}
 probe_uptime() {   # $1 = ip -> this node's own uptime_s, or -1 if it will not say
   curl -k -s --max-time 8 "https://$1:8443/roster" 2>/dev/null | python3 -c "
 import json,sys
@@ -140,6 +156,7 @@ for entry in "${NODES[@]}"; do
   ok=""
   for _ in $(seq 1 20); do                        # up to ~60 s
     sleep 3
+    ip=$(current_ip "$name" "$ip")
     now_up=$(probe_uptime "$ip")
     [ "$now_up" = "-1" ] && continue              # still down, keep waiting
     if [ "$was_up" = "-1" ] || [ "$now_up" -lt "$was_up" ]; then
@@ -172,6 +189,7 @@ for _ in $(seq 1 40); do                          # up to ~200 s
   for entry in "${NODES[@]}"; do
     read -r name ip <<< "$entry"
     [ "$name" = "#SKIP" ] && continue
+    ip=$(current_ip "$name" "$ip")
     t=$(probe_trial "$ip")
     [ "$t" = "true" ] && still="$still $name"
     [ "$t" = "unknown" ] && still="$still $name(?)"

@@ -387,6 +387,157 @@ static void test_probe_room_leaves_two_blocks_spare(void)
     TEST_ASSERT_FALSE(bioho_probe_room(8, 16));   /* 16: socket() itself fails */
 }
 
+static void test_half_open_reap_stale_always_pressure_only_past_the_first_second(void)
+{
+    TEST_ASSERT_FALSE(bioho_half_open_reap(0, 1, 8));
+    TEST_ASSERT_FALSE(bioho_half_open_reap(9, 4, 8));
+    TEST_ASSERT_TRUE(bioho_half_open_reap(10, 1, 8));
+    TEST_ASSERT_TRUE(bioho_half_open_reap(40, 0, 8));
+    TEST_ASSERT_TRUE(bioho_half_open_reap(2, 5, 8));
+    TEST_ASSERT_TRUE(bioho_half_open_reap(2, 8, 8));
+    TEST_ASSERT_TRUE(bioho_half_open_reap(2, 3, 5));
+    TEST_ASSERT_FALSE(bioho_half_open_reap(2, 2, 5));
+    for (uint16_t n = 0; n <= 16; n++) {
+        TEST_ASSERT_FALSE(bioho_half_open_reap(0, n, 8));
+        TEST_ASSERT_FALSE(bioho_half_open_reap(1, n, 8));
+    }
+    TEST_ASSERT_TRUE(bioho_half_open_reap(2, 1, 1));
+    TEST_ASSERT_FALSE(bioho_half_open_reap(1, 1, 1));
+    static const uint16_t backlogs[] = { 1, 5, 8 };
+    for (size_t b = 0; b < sizeof(backlogs) / sizeof(backlogs[0]); b++) {
+        uint16_t n = backlogs[b];
+        while (bioho_half_open_reap(BIOHO_HALF_OPEN_FLOOR_TICKS, n, backlogs[b])) n--;
+        TEST_ASSERT_EQUAL_UINT16(backlogs[b] / 2, n);
+    }
+}
+
+static void test_pair_trim_only_a_rested_pair_and_only_when_the_pool_is_tight(void)
+{
+    TEST_ASSERT_TRUE(bioho_pair_trim(true, 26000, 5000, 15, 16));
+    TEST_ASSERT_FALSE(bioho_pair_trim(true, 29999, 5000, 12, 16));
+    TEST_ASSERT_FALSE(bioho_pair_trim(true, 29999, 5000, 0, 16));
+    TEST_ASSERT_TRUE(bioho_pair_trim(true, 29999, 5000, 13, 16));
+    for (uint16_t held = 0; held <= 16; held++) {
+        TEST_ASSERT_FALSE(bioho_pair_trim(false, 29999, 5000, held, 16));
+    }
+    TEST_ASSERT_FALSE(bioho_pair_trim(true, 3000, 5000, 16, 16));
+    TEST_ASSERT_FALSE(bioho_pair_trim(true, 4999, 5000, 16, 16));
+    TEST_ASSERT_TRUE(bioho_pair_trim(true, 5000, 5000, 16, 16));
+    for (uint16_t start = 0; start <= 16; start++) {
+        uint16_t held = start;
+        while (bioho_pair_trim(true, 5000, 5000, held, 16)) held = (uint16_t)(held - 2);
+        TEST_ASSERT_TRUE(held + BIOHO_POOL_RESERVE <= 16);
+        if (start + BIOHO_POOL_RESERVE <= 16) {
+            TEST_ASSERT_EQUAL_UINT16(start, held);
+        } else {
+            TEST_ASSERT_TRUE(held + 2 + BIOHO_POOL_RESERVE > 16);
+        }
+    }
+}
+
+static void test_probe_pulse_a_stalled_splicer_is_dead_whatever_the_connect_says(void)
+{
+    TEST_ASSERT_EQUAL(BIOHO_PROBE_OK, bioho_probe_pulse(BIOHO_PROBE_OK, 30, 5000));
+    TEST_ASSERT_EQUAL(BIOHO_PROBE_OK, bioho_probe_pulse(BIOHO_PROBE_OK, 5000, 5000));
+    TEST_ASSERT_EQUAL(BIOHO_PROBE_DEAD, bioho_probe_pulse(BIOHO_PROBE_OK, 5001, 5000));
+    TEST_ASSERT_EQUAL(BIOHO_PROBE_DEAD, bioho_probe_pulse(BIOHO_PROBE_BUSY, 7200000, 5000));
+    TEST_ASSERT_EQUAL(BIOHO_PROBE_DEAD, bioho_probe_pulse(BIOHO_PROBE_DEAD, 0, 5000));
+    TEST_ASSERT_EQUAL(BIOHO_PROBE_BUSY, bioho_probe_pulse(BIOHO_PROBE_BUSY, 10, 5000));
+}
+
+static void test_radio_mute_needs_sends_no_acks_and_a_live_receiver(void)
+{
+    TEST_ASSERT_TRUE(bioho_radio_mute(50, 0, 48));
+    TEST_ASSERT_FALSE(bioho_radio_mute(50, 1, 48));
+    TEST_ASSERT_FALSE(bioho_radio_mute(50, 0, 0));
+    TEST_ASSERT_FALSE(bioho_radio_mute(0, 0, 48));
+    TEST_ASSERT_FALSE(bioho_radio_mute(50, 50, 48));
+}
+
+static void test_unicast_due_exhaustive(void)
+{
+    for (int known = 0; known <= 1; known++)
+    for (int disc = 0; disc <= 1; disc++)
+    for (uint32_t up = 0; up < 120; up++)
+    for (uint32_t seq = 0; seq < 120; seq++) {
+        bool due = bioho_unicast_due(known, disc, up, seq);
+        if (known || up < BIOHO_RADIO_BOOT_ALL_S) {
+            TEST_ASSERT_TRUE(due);
+        } else if (!disc) {
+            TEST_ASSERT_FALSE(due);
+        } else {
+            TEST_ASSERT_EQUAL(seq % BIOHO_RADIO_DISCOVERY_EVERY == 0, due);
+        }
+    }
+    for (uint32_t start = 0; start < 1000; start++) {
+        int n = 0;
+        for (uint32_t k = 0; k < BIOHO_RADIO_DISCOVERY_EVERY; k++) {
+            n += bioho_unicast_due(false, true, 1000, start + k);
+        }
+        TEST_ASSERT_EQUAL_INT(1, n);
+    }
+}
+
+static void test_unicast_due_ws_arithmetic(void)
+{
+    int to_ws = 0, to_known = 0;
+    for (uint32_t seq = 101; seq <= 110; seq++) {
+        to_ws += bioho_unicast_due(false, true, 500, seq) + bioho_unicast_due(false, false, 500, seq);
+        to_known += 5 * bioho_unicast_due(true, true, 500, seq);
+    }
+    TEST_ASSERT_EQUAL_INT(1, to_ws);
+    TEST_ASSERT_EQUAL_INT(50, to_known);
+}
+
+static void test_radio_ladder_exhaustive_model_check(void)
+{
+    enum { W = 14 };
+    for (uint32_t cap = 0; cap <= 2; cap++)
+    for (uint32_t used0 = 0; used0 <= 3; used0++)
+    for (uint32_t pat = 0; pat < (1u << W); pat++) {
+        uint32_t streak = 0, used = used0;
+        bool reinit_in_episode = false;
+        for (int w = 0; w < W; w++) {
+            bool mute = (pat >> w) & 1;
+            bioho_radio_step_t st = bioho_radio_ladder(mute, streak, used, cap);
+            if (!mute) {
+                TEST_ASSERT_EQUAL(BIOHO_RADIO_NONE, st.action);
+                TEST_ASSERT_EQUAL_UINT32(0, st.streak);
+                reinit_in_episode = false;
+            } else {
+                TEST_ASSERT_EQUAL_UINT32(streak + 1, st.streak);
+                if (st.streak == 1) {
+                    TEST_ASSERT_EQUAL(BIOHO_RADIO_REINIT, st.action);
+                }
+                if (st.streak == 2 && used < cap) {
+                    TEST_ASSERT_EQUAL(BIOHO_RADIO_REBOOT, st.action);
+                }
+                if (st.streak >= BIOHO_RADIO_RETRY_EVERY && st.streak % BIOHO_RADIO_RETRY_EVERY == 0) {
+                    TEST_ASSERT_EQUAL(BIOHO_RADIO_REINIT, st.action);
+                }
+                if (st.action == BIOHO_RADIO_REINIT) {
+                    reinit_in_episode = true;
+                }
+                if (st.action == BIOHO_RADIO_REBOOT) {
+                    TEST_ASSERT_TRUE(reinit_in_episode);
+                    TEST_ASSERT_TRUE(used < cap);
+                    used++;
+                    st.streak = 0;
+                    reinit_in_episode = false;
+                }
+            }
+            streak = st.streak;
+        }
+        TEST_ASSERT_TRUE(used <= (used0 > cap ? used0 : cap));
+    }
+}
+
+static void test_radio_ladder_saturates_never_wraps(void)
+{
+    bioho_radio_step_t st = bioho_radio_ladder(true, UINT32_MAX, 0, 2);
+    TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, st.streak);
+}
+
 static void test_pair_silent_client_never_spoke(void)
 {
     TEST_ASSERT_FALSE(bioho_pair_silent(false, 1000, 8999, 8000));  /* still inside the window */
@@ -744,6 +895,14 @@ int main(void)
     RUN_TEST(test_probe_fit_survives_49_day_wrap);
     RUN_TEST(test_probe_judge_admission_is_life);
     RUN_TEST(test_probe_room_leaves_two_blocks_spare);
+    RUN_TEST(test_half_open_reap_stale_always_pressure_only_past_the_first_second);
+    RUN_TEST(test_pair_trim_only_a_rested_pair_and_only_when_the_pool_is_tight);
+    RUN_TEST(test_probe_pulse_a_stalled_splicer_is_dead_whatever_the_connect_says);
+    RUN_TEST(test_radio_mute_needs_sends_no_acks_and_a_live_receiver);
+    RUN_TEST(test_unicast_due_exhaustive);
+    RUN_TEST(test_unicast_due_ws_arithmetic);
+    RUN_TEST(test_radio_ladder_exhaustive_model_check);
+    RUN_TEST(test_radio_ladder_saturates_never_wraps);
     RUN_TEST(test_pair_silent_client_never_spoke);
     RUN_TEST(test_refusal_clip_terminates_and_fills_blanks);
     RUN_TEST(test_refusal_record_clips_every_field);

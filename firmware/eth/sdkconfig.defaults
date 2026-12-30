@@ -118,3 +118,7 @@ CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 # flag in serve.c AND this Kconfig - or the server does not start at all.
 CONFIG_ESP_TLS_SERVER_SESSION_TICKETS=y
 CONFIG_ESP_TLS_SERVER_SESSION_TICKET_TIMEOUT=86400
+# The fleet never associates. esp_wifi_set_ps(WIFI_PS_NONE) does not cover an
+# unassociated STA, and a napping radio is how a blade goes mute while it
+# still hears everyone else.
+CONFIG_ESP_WIFI_STA_DISCONNECTED_PM_ENABLE=n

@@ -12,6 +12,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "esp_wifi.h"
 #include "esp_now.h"
 #include "nvs.h"
@@ -20,6 +21,7 @@
 #include "esp_timer.h"
 #include "esp_app_desc.h"
 #include "esp_system.h"
+#include "esp_idf_version.h"
 #include "esp_heap_caps.h"
 #include "swarm_identity.h"
 #include "crown.h"
@@ -36,6 +38,32 @@
 #define ROSTER_PRINT_MS   5000
 
 static const char *TAG = "bioho_swarm";
+
+/* THE RADIO SELF-PROBE. The driver reports every unicast delivery; the
+ * heartbeat task tallies and judges once per window. IDF v6.0.2 appends an
+ * ESP-NOW frame to the TX queue without the lock its consumer holds. If the
+ * pop lands between the two writes, later frames are appended to nothing and
+ * every send fails. We take g_wifi_global_lock around each esp_now_send.
+ * ORDER: this lock, then esp_now's own lock. Every esp_now_* call stays in
+ * this task; a second calling task could deadlock. */
+#define RADIO_WINDOW_MS       10000
+#define RADIO_REBOOT_CAP      2
+#define RADIO_HEAL_S          600
+#define RADIO_RTC_MAGIC       0x52414431u
+#define RADIO_REINIT_GUARD_MS 15000
+extern void *g_wifi_global_lock;
+static volatile uint32_t s_tx_attempt, s_tx_ok, s_tx_fail, s_tx_err, s_tx_accepted;
+static volatile int s_tx_last_err;
+static volatile uint32_t s_rx_frames;
+static volatile uint8_t s_heard_mask, s_acked_mask;
+static volatile bool s_radio_mute;
+static uint32_t s_radio_mute_streak;
+static volatile uint32_t s_radio_reinits;
+static RTC_NOINIT_ATTR uint32_t s_radio_reboots;
+static RTC_NOINIT_ATTR uint32_t s_radio_reboots_magic;
+static volatile uint8_t s_radio_fault_test;
+static esp_timer_handle_t s_reinit_guard;
+static volatile uint32_t s_tcpip_stall_s;
 static uint16_t s_fw_ver;   /* this image's version.txt, gossiped since v15 */
 
 /* Radio keys live in the gitignored secrets.h - an ASCII literal in tracked
@@ -284,6 +312,7 @@ __attribute__((weak)) bool selftest_on_trial(void) { return false; }
 __attribute__((weak)) void vitals_sample(void) { }
 /* observers have no splicer; the admin JSON below simply omits the block */
 __attribute__((weak)) bool splice_stats_get(splice_stats_t *out) { (void)out; return false; }
+__attribute__((weak)) size_t splice_dump(char *out, size_t cap) { (void)out; (void)cap; return 0; }
 /* no splicer in this build - the D8 trial must not wait for one */
 __attribute__((weak)) bool splice_is_up(void) { return true; }
 /* observers have no splicer, so there is nothing to drain when the crown moves */
@@ -456,10 +485,13 @@ static void swarm_recv_cb(const esp_now_recv_info_t *info, const uint8_t *data, 
     /* two frame kinds share the door: the heartbeat, and the time beacon -
      * which must be exactly its own size, or it is junk wearing the magic */
     bool beacon = memcmp(data, "ACLT", 4) == 0 && len == (int)sizeof(time_frame_t);
-    if ((!beacon && memcmp(data, "ACLD", 4) != 0) || !swarm_member_by_mac(info->src_addr)) {
+    const swarm_member_t *from = swarm_member_by_mac(info->src_addr);
+    if ((!beacon && memcmp(data, "ACLD", 4) != 0) || !from) {
         s_rx_dropped++;
         return;
     }
+    s_rx_frames++;
+    s_heard_mask |= (uint8_t)(1u << (from->id & 7));
     hb_event_t ev;
     memcpy(ev.src_mac, info->src_addr, 6);
     ev.rssi = info->rx_ctrl ? info->rx_ctrl->rssi : 0;
@@ -474,11 +506,118 @@ static void swarm_recv_cb(const esp_now_recv_info_t *info, const uint8_t *data, 
     }
 }
 
+static void swarm_send_cb(const esp_now_send_info_t *info, esp_now_send_status_t status)
+{
+    if (status == ESP_NOW_SEND_SUCCESS) {
+        s_tx_ok++;
+        const swarm_member_t *to = (info && info->des_addr) ? swarm_member_by_mac(info->des_addr) : NULL;
+        if (to) s_acked_mask |= (uint8_t)(1u << (to->id & 7));
+    } else {
+        s_tx_fail++;
+    }
+}
+
+static void radio_send(const swarm_member_t *m, const void *data, size_t len)
+{
+    s_tx_attempt++;
+    if (s_radio_fault_test == 1 || s_radio_fault_test == 2) {
+        s_tx_err++;
+        s_tx_last_err = ESP_ERR_ESPNOW_NO_MEM;
+        return;
+    }
+    SemaphoreHandle_t wl = (SemaphoreHandle_t)g_wifi_global_lock;
+    if (!wl) {
+        s_tx_err++;
+        s_tx_last_err = ESP_ERR_INVALID_STATE;
+        return;
+    }
+    xSemaphoreTakeRecursive(wl, portMAX_DELAY);
+    esp_err_t e = esp_now_send(m->base_mac, (const uint8_t *)data, len);
+    xSemaphoreGiveRecursive(wl);
+    if (e != ESP_OK) {
+        s_tx_err++;
+        s_tx_last_err = (int)e;
+        return;
+    }
+    s_tx_accepted++;
+}
+
+static bool peer_known(const swarm_member_t *m)
+{
+    return (((uint8_t)(s_heard_mask | s_acked_mask) >> (m->id & 7)) & 1u) != 0;
+}
+
+static esp_err_t radio_up(void)
+{
+    const swarm_member_t *self = swarm_self();
+    esp_err_t e;
+#define RADIO_TRY(call) do { if ((e = (call)) != ESP_OK) { \
+        ESP_LOGE(TAG, "radio bring-up: %s failed: %s", #call, esp_err_to_name(e)); return e; } } while (0)
+    RADIO_TRY(esp_wifi_start());
+    RADIO_TRY(esp_wifi_set_channel(SWARM_CHANNEL, WIFI_SECOND_CHAN_NONE));
+    RADIO_TRY(esp_wifi_set_ps(WIFI_PS_NONE));
+    RADIO_TRY(esp_now_init());
+    RADIO_TRY(esp_now_set_pmk(PMK));
+    for (size_t i = 0; i < swarm_fleet_size(); i++) {
+        const swarm_member_t *m = swarm_member(i);
+        if (m->id == self->id) continue;
+        esp_now_peer_info_t peer = { .channel = SWARM_CHANNEL, .ifidx = WIFI_IF_STA, .encrypt = true };
+        memcpy(peer.peer_addr, m->base_mac, 6);
+        memcpy(peer.lmk, LMK, 16);
+        RADIO_TRY(esp_now_add_peer(&peer));
+    }
+    RADIO_TRY(esp_now_register_recv_cb(swarm_recv_cb));
+    RADIO_TRY(esp_now_register_send_cb(swarm_send_cb));
+#undef RADIO_TRY
+    return ESP_OK;
+}
+
+static void reinit_guard_cb(void *arg)
+{
+    (void)arg;
+    s_radio_reboots++;
+    blackbox_event(BBX_RADIO, 0xDEAD, "re-init hung %ds - reboot", RADIO_REINIT_GUARD_MS / 1000);
+    esp_restart();
+}
+
+/* A full deinit rebuilds the driver the way a reboot does. Never while a
+ * WiFi netif exists (a witness's OTA window made one): deinit would orphan
+ * it, so there the rung is stop/start and the reboot rung follows. */
+static esp_err_t radio_reinit(void)
+{
+    s_radio_reinits++;
+    if (s_radio_fault_test != 2) s_radio_fault_test = 0;
+    bool full = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF") == NULL;
+    ESP_LOGE(TAG, "radio mute - %s the WiFi driver", full ? "re-initialising" : "restarting");
+    esp_now_deinit();
+    esp_wifi_stop();
+    if (full) {
+        esp_err_t e = esp_wifi_deinit();
+        if (e != ESP_OK) return e;
+        wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+        if ((e = esp_wifi_init(&cfg)) != ESP_OK ||
+            (e = esp_wifi_set_storage(WIFI_STORAGE_RAM)) != ESP_OK ||
+            (e = esp_wifi_set_mode(WIFI_MODE_STA)) != ESP_OK) {
+            return e;
+        }
+    }
+    return radio_up();
+}
+
+int swarm_radio_fault_test(uint8_t mode)
+{
+    if (mode > 2) return -1;
+    s_radio_fault_test = mode;
+    return 0;
+}
+
 static void swarm_hb_tx_task(void *arg)
 {
     const swarm_member_t *self = swarm_self();
     hb_frame_t frame = { .magic = {'A', 'C', 'L', 'D'}, .ver = 17, .node_id = self->id, .seq = 0 };
     uint32_t s_tcpip_beat_seen = 0, s_tcpip_stall = 0;
+    uint32_t w_attempt = 0, w_ok = 0, w_rx = 0, w_err = 0;
+    int64_t w_start_us = esp_timer_get_time();
     frame.reset_reason = s_reset_reason;   /* fixed for this whole boot */
     frame.fw_ver = s_fw_ver;               /* likewise - the image cannot change under us */
     for (;;) {
@@ -499,7 +638,7 @@ static void swarm_hb_tx_task(void *arg)
         /* crown_has_ip(): a blade that has dropped the crown and not yet been
          * given a lease has no address, so nothing can reach it - advertising
          * serving=1 there puts an unreachable blade in the backend pool. */
-        frame.serving = (serve_is_ready() && serve_is_real() && crown_has_ip()) ? 1 : 0;
+        frame.serving = (serve_is_ready() && serve_is_real() && crown_has_ip() && !s_radio_mute) ? 1 : 0;
         memcpy(frame.err_kind, serve_err_counts(), sizeof(frame.err_kind));
         frame.free_heap = (uint32_t)esp_get_free_heap_size();
         frame.min_free_heap = (uint32_t)esp_get_minimum_free_heap_size();
@@ -511,7 +650,8 @@ static void swarm_hb_tx_task(void *arg)
          * hung and no connection will ever be accepted - record and reboot. */
         if (frame.uptime_s > 30 && !crown_link_lost()) {
             if (s_tcpip_beat == s_tcpip_beat_seen) {
-                if (++s_tcpip_stall >= 12) {
+                s_tcpip_stall_s = ++s_tcpip_stall;
+                if (s_tcpip_stall >= 12) {
                     blackbox_event(BBX_BOOT, (uint16_t)s_tcpip_stall,
                                    "tcpip thread wedged %lus - abort for coredump",
                                    (unsigned long)s_tcpip_stall);
@@ -524,7 +664,12 @@ static void swarm_hb_tx_task(void *arg)
                     abort();
                 }
             } else {
+                if (s_tcpip_stall >= 3) {
+                    blackbox_event(BBX_STALL, (uint16_t)s_tcpip_stall,
+                                   "tcpip resumed after %lus", (unsigned long)s_tcpip_stall);
+                }
                 s_tcpip_stall = 0;
+                s_tcpip_stall_s = 0;
                 s_tcpip_beat_seen = s_tcpip_beat;
             }
         }
@@ -553,7 +698,9 @@ static void swarm_hb_tx_task(void *arg)
             if (m->id == self->id) {
                 continue;
             }
-            esp_now_send(m->base_mac, (const uint8_t *)&frame, sizeof(frame));
+            if (bioho_unicast_due(peer_known(m), true, frame.uptime_s, frame.seq)) {
+                radio_send(m, &frame, sizeof(frame));
+            }
         }
         /* the time beacon: blades only (they have the wire and the NTP), every
          * tenth heartbeat, and only once this clock has actually been set */
@@ -564,10 +711,59 @@ static void swarm_hb_tx_task(void *arg)
                                     .unix_s = now_s, .uptime_s = frame.uptime_s };
                 for (size_t i = 0; i < swarm_fleet_size(); i++) {
                     const swarm_member_t *m = swarm_member(i);
-                    if (m->id != self->id) {
-                        esp_now_send(m->base_mac, (const uint8_t *)&tf, sizeof(tf));
+                    if (m->id != self->id &&
+                        bioho_unicast_due(peer_known(m), false, frame.uptime_s, frame.seq)) {
+                        radio_send(m, &tf, sizeof(tf));
                     }
                 }
+            }
+        }
+        int64_t w_now_us = esp_timer_get_time();
+        if (w_now_us - w_start_us >= (int64_t)RADIO_WINDOW_MS * 1000) {
+            w_start_us = w_now_us;
+            uint32_t sent = s_tx_attempt - w_attempt;
+            uint32_t acked = s_tx_ok - w_ok;
+            uint32_t heard = s_rx_frames - w_rx;
+            uint32_t refused = s_tx_err - w_err;
+            w_attempt = s_tx_attempt;
+            w_ok = s_tx_ok;
+            w_rx = s_rx_frames;
+            w_err = s_tx_err;
+            bool mute = bioho_radio_mute(sent, acked, heard);
+            bioho_radio_step_t st = bioho_radio_ladder(mute, s_radio_mute_streak,
+                                                       s_radio_reboots, RADIO_REBOOT_CAP);
+            s_radio_mute_streak = st.streak;
+            if (mute) {
+                s_radio_mute = true;
+                blackbox_event(BBX_RADIO, (uint16_t)st.streak, "mute s%lu r%lu rx%lu e%d",
+                               (unsigned long)sent, (unsigned long)refused,
+                               (unsigned long)heard, s_tx_last_err);
+                ESP_LOGE(TAG, "RADIO MUTE (%lu): %lu sent, %lu refused, none acknowledged, %lu heard",
+                         (unsigned long)st.streak, (unsigned long)sent,
+                         (unsigned long)refused, (unsigned long)heard);
+                esp_err_t re = ESP_OK;
+                if (st.action == BIOHO_RADIO_REINIT) {
+                    esp_timer_start_once(s_reinit_guard, (uint64_t)RADIO_REINIT_GUARD_MS * 1000);
+                    re = radio_reinit();
+                    esp_timer_stop(s_reinit_guard);
+                    blackbox_event(BBX_RADIO, (uint16_t)re, "re-init #%lu: %s",
+                                   (unsigned long)s_radio_reinits,
+                                   re == ESP_OK ? "ok" : esp_err_to_name(re));
+                }
+                if (st.action == BIOHO_RADIO_REBOOT || re != ESP_OK) {
+                    s_radio_reboots++;
+                    blackbox_event(BBX_RADIO, (uint16_t)s_radio_reboots,
+                                   "mute after re-init - reboot %lu/%d",
+                                   (unsigned long)s_radio_reboots, RADIO_REBOOT_CAP);
+                    vTaskDelay(pdMS_TO_TICKS(200));
+                    esp_restart();
+                }
+            } else if (s_radio_mute) {
+                s_radio_mute = false;
+                blackbox_event(BBX_RADIO, 0, "radio back: %lu acked of %lu",
+                               (unsigned long)acked, (unsigned long)sent);
+            } else if (frame.uptime_s > RADIO_HEAL_S) {
+                s_radio_reboots = 0;
             }
         }
         vTaskDelay(pdMS_TO_TICKS(HB_PERIOD_MS));
@@ -611,7 +807,7 @@ static uint8_t compute_leader(int64_t now)
      * loss (its link was never up), self-nominates, and takes a crown it cannot
      * honour. */
     bool self_ok = self->eligible && serve_is_real()
-                   && !crown_link_lost() && serve_is_ready();
+                   && !crown_link_lost() && serve_is_ready() && !s_radio_mute;
     bioho_cand_t cand[sizeof(s_roster) / sizeof(s_roster[0])];
     size_t n = 0;
     for (size_t i = 0; i < s_roster_n; i++) {
@@ -1126,11 +1322,27 @@ uint8_t swarm_clock_source(void)
     return s_clock_source;
 }
 
+uint32_t swarm_tcpip_stall_s(void)
+{
+    return s_tcpip_stall_s;
+}
+
+void swarm_pcb_census(uint16_t *active, uint16_t *time_wait, uint16_t *listen)
+{
+    if (active) *active = s_pcb_active;
+    if (time_wait) *time_wait = s_pcb_tw;
+    if (listen) *listen = s_pcb_listen;
+}
+
 void swarm_start(void)
 {
     /* FIRST thing, before anything can obscure it: why did we just die?
      * The value is valid for this boot only, so it has to be latched now. */
     s_reset_reason = (uint8_t)esp_reset_reason();
+    if (s_radio_reboots_magic != RADIO_RTC_MAGIC) {
+        s_radio_reboots = 0;
+        s_radio_reboots_magic = RADIO_RTC_MAGIC;
+    }
     s_fw_ver = (uint16_t)atoi(esp_app_get_description()->version);
     ESP_LOGW(TAG, "boot cause: %s (esp_reset_reason %u), free heap %u B",
              swarm_reset_reason_str(s_reset_reason), (unsigned)s_reset_reason,
@@ -1151,30 +1363,14 @@ void swarm_start(void)
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
     ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_start());
-    ESP_ERROR_CHECK(esp_wifi_set_channel(SWARM_CHANNEL, WIFI_SECOND_CHAN_NONE));
-    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));   /* radio always listening - heartbeats must not nap */
-
-    ESP_ERROR_CHECK(esp_now_init());
-    ESP_ERROR_CHECK(esp_now_set_pmk(PMK));
-    for (size_t i = 0; i < swarm_fleet_size(); i++) {
-        const swarm_member_t *m = swarm_member(i);
-        if (m->id == self->id) {
-            continue;
-        }
-        esp_now_peer_info_t peer = { .channel = SWARM_CHANNEL, .ifidx = WIFI_IF_STA, .encrypt = true };
-        memcpy(peer.peer_addr, m->base_mac, 6);
-        memcpy(peer.lmk, LMK, 16);
-        ESP_ERROR_CHECK(esp_now_add_peer(&peer));
-    }
-
-
     /* queue BEFORE the callback: a peer frame arriving in between would have hit
      * xQueueSend on a NULL handle and panicked a blade rebooting into a live fleet */
     s_rx_queue = xQueueCreate(16, sizeof(hb_event_t));
-    ESP_ERROR_CHECK(esp_now_register_recv_cb(swarm_recv_cb));
+    ESP_ERROR_CHECK(radio_up());
+    const esp_timer_create_args_t guard = { .callback = reinit_guard_cb, .name = "radio_reinit" };
+    ESP_ERROR_CHECK(esp_timer_create(&guard, &s_reinit_guard));
     xTaskCreate(swarm_monitor_task, "swarm_monitor", 4096, NULL, 5, NULL);
-    xTaskCreate(swarm_hb_tx_task, "swarm_hb_tx", 3072, NULL, 6, NULL);
+    xTaskCreate(swarm_hb_tx_task, "swarm_hb_tx", 6144, NULL, 6, NULL);
     ESP_LOGI(TAG, "control plane up: ch %d, %u peers, encrypted, hb %d ms",
              SWARM_CHANNEL, (unsigned)(swarm_fleet_size() - 1), HB_PERIOD_MS);
 }

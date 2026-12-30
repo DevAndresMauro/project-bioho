@@ -108,7 +108,7 @@ Six failures (~42 s of a dead server): a deliberate `abort()`, so the coredump n
 | 443 | the crown (splicer) | the site, relayed to a cimarrón; TLS 1.3 terminates on the cimarrón |
 | 80 | the crown | redirect to https only |
 | backend port | every blade, LAN only | the server the splicer relays to - never forwarded |
-| 8443 | every blade, LAN only | admin: roster with addresses, blackbox, coredump, cpu, standby, OTA - never forwarded |
+| 8443 | every blade, LAN only | admin: roster with addresses, blackbox, coredump, cpu, probe, standby, radiotest, OTA - never forwarded |
 
 The page is one self-contained `assets/personal.html`, embedded in the firmware image brotli- and gzip-compressed, served as a memcpy from flash with memoized ETags. The TLS handshake is the only expensive thing the fleet does,  
 which is exactly why it is the thing the load balancer spreads. Certificates are Let's Encrypt (DNS-01), baked into the image; renewal is a redeploy.
@@ -158,7 +158,7 @@ All slots are dual, and partition-table changes are the one thing that still req
 ## Security posture
 
 - **Two forwards, one speaker**: only the crown answers the world; followers are wire-silent. From outside, the swarm is one quiet machine.
-- **Port split**: everything administrative lives on 8443, LAN-only, never forwarded. `X-Bioho-Key` (minted by `tools/gen_secrets.sh` into a gitignored header) gates `POST /ota`, `POST /reset`, and `POST /standby`. The GETs on that port — roster with addresses, blackbox, coredump, and cpu — are open to anyone on the LAN. The backend port likewise never leaves the LAN.
+- **Port split**: everything administrative lives on 8443, LAN-only, never forwarded. `X-Bioho-Key` (minted by `tools/gen_secrets.sh` into a gitignored header) gates `POST /ota`, `POST /reset`, `POST /standby`, and `POST /radiotest`. The GETs on that port — roster with addresses, blackbox, coredump, cpu, and probe — are open to anyone on the LAN. The backend port likewise never leaves the LAN.
 - **Encrypted control plane**: ESP-NOW with PMK/LMK from the same secrets header. A neighbour cannot vote in the election.
 - **No egress**: blades speak when spoken to. The only outbound traffic is DHCP and ARP.
 - **Public JSON discipline**: `/roster` carries no addresses; the page carries no internal ports, no MAC, no LAN topology. Cross-origin reads of the roster are refused; robots are asked to leave it alone.

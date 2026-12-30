@@ -11,6 +11,7 @@
  * adds per-connection receipts and a heap trap, for bench instrumentation.
  */
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -36,7 +37,11 @@ typedef struct {
      * the page labels it as one. An L4 splicer cannot see request boundaries. */
     uint32_t p50_total_ms;
     uint32_t p95_total_ms;
+    uint32_t stall_ms;   /* how long since the relay loop last finished a turn */
 } splice_stats_t;
+
+/* The live pair table, as text, for GET :8443/probe. Racy by design. */
+size_t splice_dump(char *out, size_t cap);
 
 void splice_start(void);
 

@@ -12,3 +12,5 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 # OTA window (doc 38): dual slots + trial-or-rollback, HTTPS door on demand
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 CONFIG_ESP_HTTPS_SERVER_ENABLE=y
+# The vigía never associates. A napping radio is mute while it still hears.
+CONFIG_ESP_WIFI_STA_DISCONNECTED_PM_ENABLE=n

@@ -45,12 +45,12 @@ The full architecture, with every diagram: [`docs/SYSTEM_DESIGN.md`](docs/SYSTEM
 
 ![A blade at run time, and one tree becoming three images](docs/media/firmware.svg)
 
-Three images from one tree. `bioho_eth` is the blade: a TLS server pinned to its own core (a P-256 handshake is 99% of the cost of a visit), the radio, lwIP and the splicer sharing the other, and an admin plane that never leaves the LAN. `X-Bioho-Key` gates `POST /ota`, `POST /reset`, and `POST /standby`; the admin GETs stay open on that LAN. `bioho_display` and `bioho_mission` are the witnesses - and they compile the blades' control-plane sources straight  
+Three images from one tree. `bioho_eth` is the blade: a TLS server pinned to its own core (a P-256 handshake is 99% of the cost of a visit), the radio, lwIP and the splicer sharing the other, and an admin plane that never leaves the LAN. `X-Bioho-Key` gates `POST /ota`, `POST /reset`, `POST /standby`, and `POST /radiotest`; the admin GETs, including `GET /probe`, stay open on that LAN. `bioho_display` and `bioho_mission` are the witnesses - and they compile the blades' control-plane sources straight  
 from `firmware/eth/main/` by path, so a display can never drift out of protocol with the blades it listens to.
 
 The firmware assumes it will fail, and instruments every way it ever has: each blade TCP-connects its own public port every 7 seconds and stands down from the election when that fails, a watchdog aborts to a coredump if the lwIP thread wedges, and a 4096-record blackbox ring in flash survives reboot, OTA and panic - when a blade dies, it leaves a note saying why.
 
-The rules the fleet lives by - who leads, what availability means, when the balancer benches a blade - are pure functions in one header, [`logic.h`](firmware/eth/main/logic.h), proven on the host by [`tools/run_tests.sh`](tools/run_tests.sh) with ESP-IDF's own Unity (69 tests, ASan/UBSan). The serving path proves itself on the machine instead: a fresh image must survive a 60-second public serving trial or  
+The rules the fleet lives by - who leads, what availability means, when the balancer benches a blade - are pure functions in one header, [`logic.h`](firmware/eth/main/logic.h), proven on the host by [`tools/run_tests.sh`](tools/run_tests.sh) with ESP-IDF's own Unity (77 tests, ASan/UBSan). The serving path proves itself on the machine instead: a fresh image must survive a 60-second public serving trial or  
 the bootloader rolls it back. Module-by-module detail: [`docs/firmware/`](docs/firmware/).
 
 ## Hardware
@@ -84,7 +84,7 @@ Then, in order:
     tools/run_tests.sh
    ```
 
-   69 tests over the fleet's decision rules (election, availability, the  balancer's bench), compiled against ESP-IDF's Unity with sanitizers on.  Run them again after any change to `firmware/eth/main/logic.h`.
+   77 tests over the fleet's decision rules (election, availability, the  balancer's bench), compiled against ESP-IDF's Unity with sanitizers on.  Run them again after any change to `firmware/eth/main/logic.h`.
 6. **First flash of each blade over USB** (every later update goes over the air):  The per-board defaults matter: they carry 240 MHz, PSRAM and the TLS  session-ticket config - a plain `idf.py build` produces a slower image  with a different TLS stack shape.
 7. **Displays, if you built them** - plain `idf.py build flash` in `firmware/display` and `firmware/mission`. The cabildo additionally  flashes a baked image of the site into its page partition; regenerate it  after site changes with `firmware/mission/render_page_asset.py` (needs Chrome, nothing else). Later display releases go over the air: hold the touch surface for 4 s to open the OTA window, then `tools/deploy_observer.sh` ([`docs/firmware/ota_deployments.md`](docs/firmware/ota_deployments.md)).
 8. **Open the doors** - forward TCP/80 + TCP/443 to your crown address and point your domain's A record at your public IP. **Never forward the  backend or admin ports.**

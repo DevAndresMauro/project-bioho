@@ -30,3 +30,9 @@ CONFIG_ESP_HTTPS_SERVER_ENABLE=y
 # buffers are same-sized, just placed in external RAM. Mission-only: the
 # blades keep TLS in internal RAM for serving speed.
 CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+# The cabildo never associates. A napping radio is mute while it still hears.
+CONFIG_ESP_WIFI_STA_DISCONNECTED_PM_ENABLE=n
+# LVGL's default assert handler is while(1). abort() instead, so a failed
+# allocation panics, writes a coredump, and reboots for the trial to judge.
+CONFIG_LV_USE_CLIB_MALLOC=y
+CONFIG_LV_ASSERT_HANDLER_INCLUDE="lv_assert_hook.h"

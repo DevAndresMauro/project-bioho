@@ -300,6 +300,89 @@ static inline bioho_probe_t bioho_probe_judge(bioho_probe_t v, uint32_t admitted
     return v;
 }
 
+/* A stalled splicer is dead even when the probe's own connect succeeds.
+ * The connect tests this blade's TLS port; the public door is the splicer's
+ * relay loop. On 2026-11-09 that loop stood wedged for two hours behind a
+ * passing probe, and the site stayed dark. At the limit the loop is still
+ * alive: a healthy turn is 10 ms. */
+static inline bioho_probe_t bioho_probe_pulse(bioho_probe_t v, uint32_t stall_ms, uint32_t limit_ms)
+{
+    if (v == BIOHO_PROBE_DEAD) return BIOHO_PROBE_DEAD;
+    return stall_ms > limit_ms ? BIOHO_PROBE_DEAD : v;
+}
+
+/* Half-open reaper. A SYN that never gets its ACK holds a control block and
+ * a backlog slot for 20 s, and no server ever sees it. The oldest half-open
+ * of a listener goes when it is stale (HALF_OPEN_STALE_TICKS of lwIP's 500 ms
+ * clock, so 10 is 5 s), or sooner when half-opens hold more than half that
+ * listener's backlog. The first second is sacred: a full backlog of fresh
+ * handshakes is a burst of real visitors until proven otherwise. */
+#define BIOHO_HALF_OPEN_STALE_TICKS 10
+#define BIOHO_HALF_OPEN_FLOOR_TICKS 2
+static inline bool bioho_half_open_reap(uint32_t age_ticks, uint16_t half_open, uint16_t backlog)
+{
+    if (age_ticks < BIOHO_HALF_OPEN_FLOOR_TICKS) return false;
+    if (age_ticks >= BIOHO_HALF_OPEN_STALE_TICKS) return true;
+    return backlog > 0 && half_open > backlog / 2;
+}
+
+/* Radio mute: we attempted sends, none were acknowledged, and we are still
+ * hearing the fleet. Hearing nobody is "alone", not a verdict. One ACK is a
+ * working transmitter. */
+static inline bool bioho_radio_mute(uint32_t attempted, uint32_t delivered, uint32_t received)
+{
+    return attempted > 0 && delivered == 0 && received > 0;
+}
+
+/* Who gets this heartbeat. A known peer always does. During the first
+ * BOOT_ALL_S after boot everyone does, so a member that just powered on is
+ * found. After that a stranger (the shelf spare, a member we have never
+ * heard) gets one discovery frame every DISCOVERY_EVERY heartbeats, and
+ * beacons never go to a stranger. */
+#define BIOHO_RADIO_DISCOVERY_EVERY 10
+#define BIOHO_RADIO_BOOT_ALL_S      30
+static inline bool bioho_unicast_due(bool known, bool discovery, uint32_t uptime_s, uint32_t seq)
+{
+    if (known || uptime_s < BIOHO_RADIO_BOOT_ALL_S) return true;
+    if (!discovery) return false;
+    return seq % BIOHO_RADIO_DISCOVERY_EVERY == 0;
+}
+
+/* What a mute window does. The first window of an episode re-inits the
+ * driver. The second reboots, if this power cycle still has budget. After
+ * that, re-init again every RETRY_EVERY windows and never reboot again.
+ * A healthy window ends the episode. The streak saturates so a mute node
+ * never reads as healthy by wrapping. */
+#define BIOHO_RADIO_RETRY_EVERY 6
+typedef enum { BIOHO_RADIO_NONE, BIOHO_RADIO_REINIT, BIOHO_RADIO_REBOOT } bioho_radio_action_t;
+typedef struct { bioho_radio_action_t action; uint32_t streak; } bioho_radio_step_t;
+static inline bioho_radio_step_t bioho_radio_ladder(bool mute, uint32_t streak, uint32_t reboots_used, uint32_t reboot_cap)
+{
+    bioho_radio_step_t st = { BIOHO_RADIO_NONE, 0 };
+    if (!mute) return st;
+    st.streak = (streak == UINT32_MAX) ? UINT32_MAX : streak + 1;
+    if (st.streak == 1) {
+        st.action = BIOHO_RADIO_REINIT;
+    } else if (st.streak == 2 && reboots_used < reboot_cap) {
+        st.action = BIOHO_RADIO_REBOOT;
+    } else if (st.streak >= BIOHO_RADIO_RETRY_EVERY && st.streak % BIOHO_RADIO_RETRY_EVERY == 0) {
+        st.action = BIOHO_RADIO_REINIT;
+    }
+    return st;
+}
+
+/* Idle trim. A pair the backend already answered, resting longer than the
+ * page's own poll, is closed only when the TCP pool is into its reserve.
+ * A pair still owed an answer is never trimmed. Each closed pair returns
+ * two blocks (client leg and backend leg). */
+#define BIOHO_POOL_RESERVE 4
+static inline bool bioho_pair_trim(bool resting, uint32_t idle_ms, uint32_t rest_ms,
+                                   uint16_t held, uint16_t pool)
+{
+    if (!resting || idle_ms < rest_ms) return false;
+    return (uint32_t)held + BIOHO_POOL_RESERVE > pool;
+}
+
 /* A relayed connection whose client has sent nothing since accept is not a
  * visitor: a browser's ClientHello follows the SYN within one round trip.
  * Past silent_ms it is a scanner or a half-open probe holding a relay slot

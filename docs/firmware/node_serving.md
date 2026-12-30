@@ -66,6 +66,8 @@ picked, so it cannot identify a blade.
 | | `GET /roster` | the public view **plus** each node's address, boot cause, heap floors, die temperature, `on_trial` |
 | | `POST /reset` | key-gated: zeroes every counter, including the NVS-persisted election tally |
 | | `POST /standby?s=NN` | key-gated failover drill: report not-ready for NN seconds (capped at 300), which moves the crown if this blade holds it |
+| | `GET /probe` | the self-probe's view of the pool: streak, double-closes averted, half-opens reaped, who holds the blocks. Open on the LAN, like the other admin GETs |
+| | `POST /radiotest?mode=0..2` | key-gated, like /ota: inject a radio mute (1), one that survives a driver re-init (2), or clear it (0) |
 | | `GET /blackbox` | the flight recorder, newest first |
 | | `GET /coredump` | raw panic core, for `espcoredump.py` |
 | | `GET /cpu` | per-core idle, per-task CPU share and stack headroom |

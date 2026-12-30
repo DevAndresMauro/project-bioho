@@ -24,7 +24,14 @@ bool    swarm_own_updating(void);              /* our own OTA-in-progress flag *
 uint8_t swarm_own_update_pct(void);
 int     swarm_peers_heard(void);               /* peers currently alive on the radio */
 void    swarm_repin_channel(void);             /* restore the pinned ESP-NOW channel */
-uint8_t swarm_clock_source(void);              /* who last set this clock by time beacon; 0 = nobody yet */
+uint8_t swarm_clock_source(void);
+
+/* How long the tcpip thread has been silent, in seconds. 0 while it beats. */
+uint32_t swarm_tcpip_stall_s(void);
+/* The last PCB census the heartbeat took. */
+void swarm_pcb_census(uint16_t *active, uint16_t *time_wait, uint16_t *listen);
+/* POST /radiotest. 0 clears a drill. 1 and 2 inject a mute. Returns 0, or -1. */
+int swarm_radio_fault_test(uint8_t mode);              /* who last set this clock by time beacon; 0 = nobody yet */
 
 /* the crown's fixed identity, for the display to show */
 /* ONE definition of the crown, in both shapes callers need. crown.c held the
